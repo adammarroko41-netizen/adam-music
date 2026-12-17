@@ -59,6 +59,10 @@ final class LibraryController {
     func rescan() async {
         guard !isScanning else { return }
         isScanning = true
+        if let root = spotiflacRoot, (try? root.checkResourceIsReachable()) != true {
+            spotiflacRoot = nil
+            folderAccessLost = true
+        }
         var roots = [ScanRoot(url: localRoot, kind: .local)]
         if let spotiflacRoot { roots.append(ScanRoot(url: spotiflacRoot, kind: .spotiflac)) }
         let scanRoots = roots
@@ -68,9 +72,12 @@ final class LibraryController {
         }.value
         // Folder unreachable: keep showing what we knew instead of an empty library.
         let kept = spotiflacRoot == nil ? cache.filter { $0.root == .spotiflac } : []
-        files = scanned + kept
-        try? store.save(IndexCache(files: files))
-        rebuild()
+        let updated = scanned + kept
+        if updated != files {
+            files = updated
+            try? store.save(IndexCache(files: files))
+            rebuild()
+        }
         isScanning = false
     }
 

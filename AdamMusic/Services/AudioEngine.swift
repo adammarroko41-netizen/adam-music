@@ -51,7 +51,10 @@ final class AudioEngine {
         prepared = nil
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
-            Task { @MainActor in self?.onFailed?() }
+            Task { @MainActor in
+                guard let self, item === self.player.currentItem else { return }
+                self.onFailed?()
+            }
         }
         player.replaceCurrentItem(with: item)
         if autoplay { play() } else { pause() }
@@ -59,8 +62,7 @@ final class AudioEngine {
 
     func play() {
         if !sessionActive {
-            try? AVAudioSession.sharedInstance().setActive(true)
-            sessionActive = true
+            sessionActive = (try? AVAudioSession.sharedInstance().setActive(true)) != nil
         }
         wantsToPlay = true
         player.play()
@@ -95,6 +97,7 @@ final class AudioEngine {
         case .began:
             resumeAfterInterruption = wantsToPlay
             wantsToPlay = false
+            sessionActive = false
             onExternalPause?()
         case .ended:
             let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)

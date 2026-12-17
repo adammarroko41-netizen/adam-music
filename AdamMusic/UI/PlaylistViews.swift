@@ -88,6 +88,8 @@ struct PlaylistDetailView: View {
         .listStyle(.plain)
         .navigationTitle(playlist.name)
         .toolbar {
+            // Rows carry a context menu, which takes the long press; reordering needs edit mode.
+            if ownID(playlist) != nil { EditButton() }
             Menu {
                 switch playlist.source {
                 case .own(let id):

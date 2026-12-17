@@ -71,6 +71,12 @@ struct PlaybackQueue {
         return copy.advance(auto: true)
     }
 
+    /// Nothing playable: forget the current song so no phantom track stays loaded.
+    mutating func stop() {
+        current = nil
+        contextIndex = nil
+    }
+
     mutating func back(elapsed: TimeInterval) -> BackResult {
         guard elapsed <= 3, let previous = history.popLast() else { return .restart }
         current = previous.id

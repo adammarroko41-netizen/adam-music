@@ -61,6 +61,7 @@ final class PlayerController {
 
     func resume() {
         guard queue.current != nil else { return }
+        if sleepTimer.isExpired(at: now()) { sleepTimer.cancel() }
         engine.play()
         setPlaying(true)
     }
@@ -121,7 +122,9 @@ final class PlayerController {
 
     private func loadCurrent(autoplay: Bool) {
         var attempts = 0
-        while let id = queue.current, attempts < 1000 {
+        // One full pass at most: with repeat-all every song would otherwise come round forever.
+        let limit = queue.upNext.count + queue.context.count + 1
+        while let id = queue.current, attempts < limit {
             if !library.unplayable.contains(id), let url = url(for: id) {
                 engine.load(url: url, autoplay: autoplay)
                 elapsed = 0
@@ -132,6 +135,8 @@ final class PlayerController {
             attempts += 1
             queue.advance(auto: false)
         }
+        if queue.current != nil || attempts > 0 { toast = "Keine abspielbare Datei gefunden" }
+        queue.stop()
         engine.stop()
         elapsed = 0
         duration = 0

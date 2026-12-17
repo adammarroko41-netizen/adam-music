@@ -15,6 +15,20 @@ struct UserData: Codable, Equatable {
     var folderBookmark: Data?
 }
 
+extension UserData {
+    /// Missing keys fall back to defaults, so a future field never makes existing data look corrupt.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? version
+        favorites = try c.decodeIfPresent([SongID: Date].self, forKey: .favorites) ?? [:]
+        ownPlaylists = try c.decodeIfPresent([OwnPlaylist].self, forKey: .ownPlaylists) ?? []
+        importedPlaylists = try c.decodeIfPresent([ImportedPlaylist].self, forKey: .importedPlaylists) ?? []
+        hiddenFolders = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenFolders) ?? []
+        folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
+    }
+}
+
 /// Rebuildable scan cache; losing it only costs a full rescan.
 struct IndexCache: Codable, Equatable {
     var version = 1
