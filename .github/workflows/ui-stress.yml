@@ -26,6 +26,7 @@ jobs:
       - name: UI-Tests wiederholt
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild test -project AdamMusic.xcodeproj -scheme AdamMusic \
             -destination "id=$SIM_ID" -only-testing:AdamMusicUITests \
             -test-iterations "${{ inputs.iterations }}" -run-tests-until-failure \
