@@ -1,0 +1,67 @@
+import Foundation
+
+struct PlaylistItem: Hashable {
+    /// nil = song not found locally (shown greyed out, keeps its position).
+    let songID: SongID?
+    let title: String
+    let artist: String
+    var isMissing: Bool { songID == nil }
+}
+
+struct ResolvedPlaylist: Identifiable, Hashable {
+    enum Source: Hashable { case own(UUID), backup, folder }
+    let id: String
+    let name: String
+    let source: Source
+    let items: [PlaylistItem]
+    var playableIDs: [SongID] { items.compactMap(\.songID) }
+}
+
+enum PlaylistResolver {
+    static let durationTolerance: Double = 3
+
+    /// ISRC first, then normalised title + primary artist; several hits are decided by duration (±3 s).
+    static func match(_ entry: ImportedEntry, in index: LibraryIndex) -> SongID? {
+        if let isrc = entry.isrc, let track = index.byID[SongID.make(isrc: isrc, title: "", artist: "")] {
+            return track.id
+        }
+        let candidates = index.candidates(title: entry.title, artist: entry.artist)
+        guard candidates.count > 1, let duration = entry.durationSeconds else { return candidates.first?.id }
+        return candidates
+            .map { (track: $0, delta: abs($0.duration - duration)) }
+            .filter { $0.delta <= durationTolerance }
+            .min { $0.delta < $1.delta }?
+            .track.id
+    }
+
+    static func resolve(own: [OwnPlaylist], imported: [ImportedPlaylist], folders: [FolderPlaylist],
+                        index: LibraryIndex) -> [ResolvedPlaylist] {
+        var result = own.map { playlist in
+            ResolvedPlaylist(id: "own:\(playlist.id.uuidString)", name: playlist.name, source: .own(playlist.id),
+                             items: playlist.songs.map { item(for: $0, in: index) })
+        }
+        var mergedFolders = Set<String>()
+        for (offset, playlist) in imported.enumerated() {
+            var items = playlist.entries.map { PlaylistItem(songID: match($0, in: index), title: $0.title, artist: $0.artist) }
+            let key = Normalizer.norm(playlist.name)
+            if let folder = folders.first(where: { Normalizer.norm($0.name) == key }) {
+                mergedFolders.insert(folder.name)
+                var present = Set(items.compactMap(\.songID))
+                for id in folder.songs where present.insert(id).inserted {
+                    items.append(item(for: id, in: index))
+                }
+            }
+            result.append(ResolvedPlaylist(id: "backup:\(offset)", name: playlist.name, source: .backup, items: items))
+        }
+        for folder in folders where !mergedFolders.contains(folder.name) {
+            result.append(ResolvedPlaylist(id: "folder:\(folder.name)", name: folder.name, source: .folder,
+                                           items: folder.songs.map { item(for: $0, in: index) }))
+        }
+        return result
+    }
+
+    private static func item(for id: SongID, in index: LibraryIndex) -> PlaylistItem {
+        guard let track = index.byID[id] else { return PlaylistItem(songID: nil, title: "Nicht verfügbar", artist: "") }
+        return PlaylistItem(songID: id, title: track.title, artist: track.artist)
+    }
+}
