@@ -1,57 +1,67 @@
 import XCTest
 
 final class QueueSwipeUITests: XCTestCase {
+    private var app: XCUIApplication!
+
     override func setUp() {
         continueAfterFailure = false
     }
 
     func testSwipeRightBuildsPriorityQueueAndSleepTimerWorks() {
-        let app = XCUIApplication()
+        app = XCUIApplication()
         app.launchArguments = ["-uitest-library"]
         app.launch()
 
         let songs = app.buttons["Songs"]
-        XCTAssertTrue(songs.waitForExistence(timeout: 20))
+        require(songs.waitForExistence(timeout: 20), "Songs-Eintrag fehlt")
         songs.tap()
 
         let first = app.buttons["song.Test Song 1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        require(first.waitForExistence(timeout: 10), "Song 1 fehlt")
         first.tap()
         let mini = app.descendants(matching: .any)["miniPlayer"].firstMatch
-        XCTAssertTrue(mini.waitForExistence(timeout: 10))
+        require(mini.waitForExistence(timeout: 10), "Mini-Player erscheint nicht")
 
-        enqueue("Test Song 2", in: app)
-        enqueue("Test Song 3", in: app)
+        enqueue("Test Song 2")
+        enqueue("Test Song 3")
 
         mini.tap()
         let queueButton = app.buttons["queueButton"]
-        XCTAssertTrue(queueButton.waitForExistence(timeout: 10))
+        require(queueButton.waitForExistence(timeout: 10), "Warteschlangen-Knopf fehlt")
         queueButton.tap()
 
         let one = app.staticTexts["upnext-1"]
-        XCTAssertTrue(one.waitForExistence(timeout: 5))
+        require(one.waitForExistence(timeout: 5), "upnext-1 fehlt")
         XCTAssertEqual(one.label, "Test Song 2")
         XCTAssertEqual(app.staticTexts["upnext-2"].label, "Test Song 3")
         XCTAssertFalse(app.staticTexts["upnext-3"].exists)
 
         let sleep = app.buttons["sleepTimerButton"]
+        require(sleep.waitForExistence(timeout: 5), "Sleep-Timer-Knopf fehlt")
         XCTAssertEqual(sleep.value as? String, "aus")
         sleep.tap()
         let fifteen = app.buttons["15 Minuten"]
-        XCTAssertTrue(fifteen.waitForExistence(timeout: 5))
+        require(fifteen.waitForExistence(timeout: 5), "Menüpunkt 15 Minuten fehlt")
         fifteen.tap()
         XCTAssertEqual(sleep.value as? String, "aktiv")
 
         app.buttons["closePlayer"].tap()
-        XCTAssertTrue(mini.waitForExistence(timeout: 10))
+        require(mini.waitForExistence(timeout: 10), "Mini-Player nach Schließen fehlt")
     }
 
-    private func enqueue(_ title: String, in app: XCUIApplication) {
+    private func enqueue(_ title: String) {
         let row = app.buttons["song.\(title)"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        require(row.waitForExistence(timeout: 10), "\(title) fehlt")
         row.swipeRight()
         let action = app.buttons["Als Nächstes"]
         if action.waitForExistence(timeout: 1.5) { action.tap() }
-        XCTAssertTrue(app.staticTexts["toast"].waitForExistence(timeout: 5))
+        require(app.staticTexts["toast"].waitForExistence(timeout: 5), "Kein Toast nach Wischen auf \(title)")
+    }
+
+    /// Fails with the current UI tree, so a CI log alone shows what was on screen.
+    private func require(_ condition: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !condition {
+            XCTFail("\(message)\n\(app.debugDescription)", file: file, line: line)
+        }
     }
 }

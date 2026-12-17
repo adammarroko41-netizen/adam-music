@@ -64,6 +64,18 @@ jobs:
         with:
           name: AdamMusic-ipa
           path: build/AdamMusic.ipa
+      - name: Fehlerdetails
+        if: failure()
+        run: |
+          for r in build/*.xcresult; do
+            xcrun xcresulttool get test-results tests --path "$r" --compact 2>/dev/null \
+              | python3 -c 'import json,sys
+          def walk(n):
+              if n.get("result")=="Failed" and n.get("nodeType") in ("Failure Message","Test Case"):
+                  print(n.get("nodeType"), "|", n.get("name"))
+              for c in n.get("children",[]): walk(c)
+          for t in json.load(sys.stdin).get("testNodes",[]): walk(t)' || true
+          done
       - name: Testergebnisse bei Fehler
         if: failure()
         uses: actions/upload-artifact@v4
