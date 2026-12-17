@@ -1,0 +1,92 @@
+import Foundation
+
+struct Album: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let artist: String
+    let tracks: [Track]
+}
+
+struct Artist: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let tracks: [Track]
+}
+
+struct FolderPlaylist: Hashable {
+    let name: String
+    let songs: [SongID]
+}
+
+/// Derived, read-only views of the scanned files. Rebuilt whenever files change.
+struct LibraryIndex {
+    let tracks: [Track]
+    let byID: [SongID: Track]
+    let albums: [Album]
+    let artists: [Artist]
+    private let byTitleArtist: [String: [Track]]
+    private let searchKeys: [SongID: String]
+
+    init(files: [Track]) {
+        var chosen: [SongID: Track] = [:]
+        for file in files {
+            if let existing = chosen[file.id], existing.sortPath <= file.sortPath { continue }
+            chosen[file.id] = file
+        }
+        byID = chosen
+
+        let keyed = chosen.values.map { track in
+            (key: Normalizer.norm(track.title) + "\u{1}" + Normalizer.norm(track.artist) + "\u{1}" + track.id.rawValue,
+             track: track)
+        }
+        let sorted = keyed.sorted { $0.key < $1.key }.map(\.track)
+        tracks = sorted
+
+        albums = Dictionary(grouping: sorted, by: \.albumKey).map { key, group in
+            let ordered = group.sorted {
+                ($0.discNumber ?? 1, $0.trackNumber ?? Int.max, Normalizer.norm($0.title))
+                    < ($1.discNumber ?? 1, $1.trackNumber ?? Int.max, Normalizer.norm($1.title))
+            }
+            return Album(id: key, title: ordered[0].album, artist: ordered[0].displayAlbumArtist, tracks: ordered)
+        }
+        .sorted { (Normalizer.norm($0.title), $0.id) < (Normalizer.norm($1.title), $1.id) }
+
+        artists = Dictionary(grouping: sorted) { Normalizer.norm($0.primaryArtist) }
+            .map { key, group in Artist(id: key, name: group[0].primaryArtist, tracks: group) }
+            .sorted { $0.id < $1.id }
+
+        byTitleArtist = Dictionary(grouping: sorted) { SongID.titleArtistKey(title: $0.title, artist: $0.artist) }
+
+        var keys: [SongID: String] = [:]
+        for t in sorted { keys[t.id] = Normalizer.norm(t.title + " " + t.artist + " " + t.album) }
+        searchKeys = keys
+    }
+
+    func search(_ query: String) -> [Track] {
+        let q = Normalizer.norm(query)
+        guard !q.isEmpty else { return [] }
+        return tracks.filter { searchKeys[$0.id]?.contains(q) == true }
+    }
+
+    func candidates(title: String, artist: String) -> [Track] {
+        byTitleArtist[SongID.titleArtistKey(title: title, artist: artist)] ?? []
+    }
+
+    /// Every direct subfolder of the SpotiFLAC root becomes a playlist, ordered by download time.
+    /// Uses all files (not the de-duplicated tracks): a song may live in several playlist folders.
+    static func folderPlaylists(files: [Track], hidden: Set<String>) -> [FolderPlaylist] {
+        var grouped: [String: [Track]] = [:]
+        for file in files {
+            guard let folder = file.playlistFolder, !hidden.contains(folder) else { continue }
+            grouped[folder, default: []].append(file)
+        }
+        return grouped.map { name, group in
+            let ordered = group.sorted {
+                ($0.created, $0.modified, $0.relativePath) < ($1.created, $1.modified, $1.relativePath)
+            }
+            var seen = Set<SongID>()
+            return FolderPlaylist(name: name, songs: ordered.map(\.id).filter { seen.insert($0).inserted })
+        }
+        .sorted { (Normalizer.norm($0.name), $0.name) < (Normalizer.norm($1.name), $1.name) }
+    }
+}
