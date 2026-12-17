@@ -1,10 +1,10 @@
-# Klang – lokaler Musikplayer für iOS (Design)
+# Adam Music – lokaler Musikplayer für iOS (Design)
 
 Datum: 2026-12-17 · Status: zur Freigabe
 
 ## 1. Ziel und Kontext
 
-**Was der Nutzer will:** Eine native iOS-App (Swift/SwiftUI), die lokal gespeicherte Musik abspielt, per Sideloading installiert wird und sich in Optik und Bedienung an Apple Music orientiert. Die Musik stammt aus der App **SpotiFLAC** (FLAC-Dateien in der Dateien-App unter „Auf meinem iPhone → SpotiFLAC“). Die dort angelegten Playlists sollen in Klang **mit gleichem Namen und gleicher Reihenfolge** erscheinen.
+**Was der Nutzer will:** Eine native iOS-App (Swift/SwiftUI), die lokal gespeicherte Musik abspielt, per Sideloading installiert wird und sich in Optik und Bedienung an Apple Music orientiert. Die Musik stammt aus der App **SpotiFLAC** (FLAC-Dateien in der Dateien-App unter „Auf meinem iPhone → SpotiFLAC“). Die dort angelegten Playlists sollen in Adam Music **mit gleichem Namen und gleicher Reihenfolge** erscheinen.
 
 **Erfolg heißt:** Der Nutzer installiert die von GitHub Actions gebaute IPA mit Sideloadly/AltStore, wählt einmal den SpotiFLAC-Ordner, sieht Bibliothek und Playlists, spielt Songs ab (auch im Hintergrund/Sperrbildschirm), reiht per Wisch nach rechts ein, nutzt Favoriten und Sleep-Timer.
 
@@ -12,7 +12,9 @@ Datum: 2026-12-17 · Status: zur Freigabe
 - Entwicklung unter Windows, kein Mac → Build ausschließlich auf GitHub-Actions-macOS-Runnern; öffentliches Repo (unbegrenzte Minuten).
 - iOS 17+, nur iPhone (Hochformat).
 - Einzige Fremdabhängigkeit: ZIPFoundation (SPM) zum Lesen der SpotiFLAC-Backup-ZIP.
-- App-Name „Klang“ (Arbeitsname), Bundle-ID `app.klang.player`, eigene Akzentfarbe. Stil an Apple Music angelehnt, kein fremdes Branding.
+- App-Name **„Adam Music“** (Anzeigename; Swift-Target/Modul `AdamMusic`), Bundle-ID `app.adammusic.player`. Ordner in der Dateien-App: „Auf meinem iPhone → Adam Music“.
+- **App-Icon:** im Stil des Apple-Music-Icons – Quadrat mit vertikalem Verlauf von hellem Pink-Rot `#FA5C70` (oben) zu Rot `#FA233B` (unten), darauf ein großes, fettes, weißes **„A“** (gerundete, kräftige Sans-Serif), mittig, ca. 60 % der Höhe. Kein Apple-Notensymbol, kein Apple-Logo. Eine 1024×1024-PNG ohne Transparenz in `Assets.xcassets/AppIcon.appiconset` (iOS rundet die Ecken selbst). Das Icon wird einmal erzeugt, dem Nutzer als Vorschau gezeigt und erst nach seinem OK eingecheckt.
+- **Akzentfarbe** der App = `#FA233B` (passend zum Icon). Stil an Apple Music angelehnt.
 
 **SpotiFLAC-Einstellungen des Nutzers (Stand heute):** Ordnerstruktur „Nach Playlist“ (`SpotiFLAC/<Playlist>/<Track>.flac`), Dateinamenformat `{title} - {artist}`, „Playlist-Quellordner“ an (wirkungslos bei „Nach Playlist“). Gilt nur für neue Downloads; ältere Dateien können anders liegen.
 
@@ -36,14 +38,14 @@ UI (SwiftUI)  ──liest──▶  PlayerController / LibraryController (@Obser
 
 **Projektstruktur**
 ```
-klang/
+adam-music/
   project.yml                      # XcodeGen
-  Klang/App/                       # KlangApp, Info.plist-Werte via project.yml
-  Klang/Core/                      # reines Swift
-  Klang/Services/                  # AVFoundation, MediaPlayer, FileManager
-  Klang/UI/                        # Views
-  KlangTests/                      # Unit- + Integrationstests
-  KlangUITests/                    # UI-Test
+  AdamMusic/App/                       # AdamMusicApp, Info.plist-Werte via project.yml
+  AdamMusic/Core/                      # reines Swift
+  AdamMusic/Services/                  # AVFoundation, MediaPlayer, FileManager
+  AdamMusic/UI/                        # Views
+  AdamMusicTests/                      # Unit- + Integrationstests
+  AdamMusicUITests/                    # UI-Test
   .github/workflows/ci.yml         # Push/PR: Tests (100×) + IPA
   .github/workflows/ui-stress.yml  # manuell: UI-Tests 100×
   docs/
@@ -104,7 +106,7 @@ Regeln (jede ist ein eigener Testfall):
 - Erneuter Backup-Import ersetzt alle zuvor importierten Playlists vollständig.
 
 ### 3.8 `Store`
-Zwei Dateien unter `Application Support/Klang/`, geschrieben atomar (`Data.write(options: .atomic)`):
+Zwei Dateien unter `Application Support/AdamMusic/`, geschrieben atomar (`Data.write(options: .atomic)`):
 - `index.json` – Cache: pro Datei Pfad, Wurzel, Größe, Änderungsdatum, Metadaten. Verlust unkritisch (wird neu aufgebaut).
 - `userdata.json` – Favoriten (`[SongID: Date]`), eigene Playlists, importierte Playlists, ausgeblendete Ordner, Ordner-Bookmark. Schema mit `version`-Feld. Lesefehler ⇒ Datei wird als `userdata.corrupt-<datum>.json` beiseitegelegt, nicht überschrieben.
 
@@ -161,7 +163,7 @@ Zwei Dateien unter `Application Support/Klang/`, geschrieben atomar (`Data.write
 
 ## 7. Tests und Definition of Done
 
-**Unit-Tests (KlangTests, XCTest):**
+**Unit-Tests (AdamMusicTests, XCTest):**
 - `PlaybackQueue`: jede Regel aus 3.2 einzeln, inkl. leere Queue ⇒ Priorität 1, drei Wische ⇒ 1/2/3 in Reihenfolge, upNext vor Kontext, Kontextfortsetzung nach upNext, repeat one/all/off, back < und > 3 s, Zufall an/aus mit fester Zufallsquelle, `play` erhält upNext.
 - `SleepTimer` mit Test-Uhr: jede der vier Dauern, Ablauf exakt an der Grenze, cancel, ungültige Dauer.
 - `Normalizer`/`SongID`, `FilenameParser`, `LibraryIndex` (Dedupe, Gruppierung, Ordner-Playlists, ausgeblendete Ordner).
@@ -171,14 +173,14 @@ Zwei Dateien unter `Application Support/Klang/`, geschrieben atomar (`Data.write
 
 **Integrationstest:** erzeugt zur Laufzeit echte kurze WAV-, M4A- und FLAC-Dateien (`AVAudioFile`) mit Tags, scannt sie mit `FolderAccess`/`MetadataReader`, prüft Index und dass `AVPlayerItem` `.readyToPlay` erreicht.
 
-**UI-Test (KlangUITests):** Start mit Launch-Argument `-uitest-library` (lädt eingebaute Testbibliothek); Wisch rechts auf Song A, dann B ⇒ Warteschlange zeigt A = 1, B = 2; Vollbild-Player öffnen/schließen; Sleep-Timer 15 min setzen ⇒ Restzeit sichtbar.
+**UI-Test (AdamMusicUITests):** Start mit Launch-Argument `-uitest-library` (lädt eingebaute Testbibliothek); Wisch rechts auf Song A, dann B ⇒ Warteschlange zeigt A = 1, B = 2; Vollbild-Player öffnen/schließen; Sleep-Timer 15 min setzen ⇒ Restzeit sichtbar.
 
 **CI (`ci.yml`, macOS-Runner, bei Push und PR):**
 1. Xcode auswählen, `brew install xcodegen`, `xcodegen generate`.
-2. Unit- + Integrationstests: `xcodebuild test -only-testing:KlangTests -test-iterations 100 -run-tests-until-failure` auf iPhone-Simulator.
+2. Unit- + Integrationstests: `xcodebuild test -only-testing:AdamMusicTests -test-iterations 100 -run-tests-until-failure` auf iPhone-Simulator.
 3. UI-Tests einmal.
-4. `xcodebuild archive` mit `CODE_SIGNING_ALLOWED=NO`, `Payload/Klang.app` → `Klang.ipa`, Upload als Artefakt.
-5. Bei Tag `v*`: GitHub-Release mit `Klang.ipa`.
+4. `xcodebuild archive` mit `CODE_SIGNING_ALLOWED=NO`, `Payload/AdamMusic.app` → `AdamMusic.ipa`, Upload als Artefakt.
+5. Bei Tag `v*`: GitHub-Release mit `AdamMusic.ipa`.
 
 **`ui-stress.yml`** (manuell): UI-Tests mit `-test-iterations 100 -run-tests-until-failure`.
 
