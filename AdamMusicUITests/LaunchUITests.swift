@@ -1,9 +1,11 @@
 import XCTest
 
 final class LaunchUITests: XCTestCase {
-    func testAppLaunches() {
+    func testAppLaunchesIntoLibraryTab() {
         let app = XCUIApplication()
+        app.launchArguments = ["-uitest-library"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Adam Music"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.tabBars.buttons["Bibliothek"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Songs"].waitForExistence(timeout: 15))
     }
 }
