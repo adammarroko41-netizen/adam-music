@@ -1,0 +1,7 @@
+*.xcodeproj/
+Config/
+build/
+*.xcresult
+.DS_Store
+local-fixtures/
+__pycache__/
