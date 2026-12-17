@@ -1,0 +1,126 @@
+import Foundation
+
+enum RepeatMode: String, Codable, CaseIterable { case off, all, one }
+enum BackResult: Equatable { case restart, previous(SongID) }
+
+/// The whole queue logic: a context (album, playlist, list) plus a FIFO „Als Nächstes“ list
+/// filled by swipe-right. Pure value type, no AVFoundation.
+struct PlaybackQueue {
+    struct HistoryEntry: Equatable {
+        let id: SongID
+        let contextIndex: Int?
+    }
+
+    private(set) var context: [SongID] = []
+    private(set) var originalContext: [SongID] = []
+    private(set) var contextIndex: Int?
+    private(set) var upNext: [SongID] = []
+    private(set) var current: SongID?
+    private(set) var history: [HistoryEntry] = []
+    private(set) var isShuffled = false
+    var repeatMode: RepeatMode = .off
+    /// Injected so tests are deterministic.
+    var shuffler: ([SongID]) -> [SongID] = { $0.shuffled() }
+
+    var upcomingContext: [SongID] {
+        guard let i = contextIndex, i + 1 < context.count else { return [] }
+        return Array(context[(i + 1)...])
+    }
+
+    mutating func play(context newContext: [SongID], startAt index: Int) {
+        guard newContext.indices.contains(index) else { return }
+        pushHistory()
+        originalContext = newContext
+        context = newContext
+        contextIndex = index
+        if isShuffled { shuffleAfter(index) }
+        current = context[index]
+    }
+
+    /// Always appends; an empty list makes the song priority 1 = next.
+    @discardableResult
+    mutating func enqueue(_ id: SongID) -> Int {
+        upNext.append(id)
+        return upNext.count
+    }
+
+    @discardableResult
+    mutating func advance(auto: Bool) -> SongID? {
+        if auto, repeatMode == .one, let current { return current }
+        pushHistory()
+        if !upNext.isEmpty {
+            current = upNext.removeFirst()
+            return current
+        }
+        let next = (contextIndex ?? -1) + 1
+        if next < context.count {
+            contextIndex = next
+            current = context[next]
+        } else if repeatMode == .all, !context.isEmpty {
+            contextIndex = 0
+            current = context[0]
+        } else {
+            current = nil
+        }
+        return current
+    }
+
+    /// What `advance(auto: true)` would return, without changing anything.
+    func peekNext() -> SongID? {
+        var copy = self
+        return copy.advance(auto: true)
+    }
+
+    mutating func back(elapsed: TimeInterval) -> BackResult {
+        guard elapsed <= 3, let previous = history.popLast() else { return .restart }
+        current = previous.id
+        contextIndex = previous.contextIndex
+        return .previous(previous.id)
+    }
+
+    mutating func setShuffle(_ on: Bool) {
+        guard on != isShuffled else { return }
+        isShuffled = on
+        guard let i = contextIndex, context.indices.contains(i) else { return }
+        if on {
+            shuffleAfter(i)
+        } else {
+            let anchor = context[i]
+            context = originalContext
+            contextIndex = originalContext.firstIndex(of: anchor) ?? 0
+        }
+    }
+
+    /// SwiftUI `onMove` semantics: `destination` is the insertion offset before removal.
+    mutating func moveUpNext(from source: Int, to destination: Int) {
+        guard upNext.indices.contains(source), (0...upNext.count).contains(destination) else { return }
+        let item = upNext.remove(at: source)
+        upNext.insert(item, at: destination > source ? destination - 1 : destination)
+    }
+
+    mutating func removeUpNext(at index: Int) {
+        guard upNext.indices.contains(index) else { return }
+        upNext.remove(at: index)
+    }
+
+    /// `offset` counts within `upcomingContext`.
+    mutating func removeUpcoming(at offset: Int) {
+        guard let i = contextIndex else { return }
+        let index = i + 1 + offset
+        guard offset >= 0, context.indices.contains(index) else { return }
+        let id = context.remove(at: index)
+        if isShuffled {
+            if let j = originalContext.firstIndex(of: id) { originalContext.remove(at: j) }
+        } else {
+            originalContext.remove(at: index)
+        }
+    }
+
+    private mutating func pushHistory() {
+        if let current { history.append(HistoryEntry(id: current, contextIndex: contextIndex)) }
+    }
+
+    private mutating func shuffleAfter(_ i: Int) {
+        context = Array(context[...i]) + shuffler(Array(context[(i + 1)...]))
+    }
+}
