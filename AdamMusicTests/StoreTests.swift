@@ -48,4 +48,11 @@ final class StoreTests: XCTestCase {
         try Data("nope".utf8).write(to: dir.appendingPathComponent("index.json"))
         XCTAssertEqual(store.loadIndex(), IndexCache())
     }
+
+    func testUserDataWithMissingKeysDecodes() throws {
+        try Data(#"{"version":1,"hiddenFolders":["Old"]}"#.utf8).write(to: dir.appendingPathComponent("userdata.json"))
+        let loaded = store.loadUserData()
+        XCTAssertFalse(loaded.recovered)
+        XCTAssertEqual(loaded.data.hiddenFolders, ["Old"])
+    }
 }

@@ -105,4 +105,26 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertTrue(library.playlists.isEmpty)
         XCTAssertEqual(makeController().userData.hiddenFolders, ["Chill"])
     }
+
+    func testFolderLostWhileRunningKeepsCachedSongs() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        XCTAssertEqual(library.index.tracks.count, 3)
+        try FileManager.default.removeItem(at: base.appendingPathComponent("SpotiFLAC"))
+        await library.rescan()
+        XCTAssertTrue(library.folderAccessLost)
+        XCTAssertEqual(library.index.tracks.count, 3)
+        XCTAssertEqual(makeController().index.tracks.count, 3)
+    }
+
+    func testUnchangedRescanDoesNotRewriteIndex() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let indexFile = base.appendingPathComponent("Store/index.json")
+        let before = try FileManager.default.attributesOfItem(atPath: indexFile.path)[.modificationDate] as? Date
+        try await Task.sleep(for: .milliseconds(50))
+        await library.rescan()
+        let after = try FileManager.default.attributesOfItem(atPath: indexFile.path)[.modificationDate] as? Date
+        XCTAssertEqual(before, after)
+    }
 }

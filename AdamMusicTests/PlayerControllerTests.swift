@@ -103,4 +103,29 @@ final class PlayerControllerTests: XCTestCase {
         player.cycleRepeat()
         XCTAssertEqual(player.queue.repeatMode, .off)
     }
+
+    func testRepeatAllWithAllFilesMissingStopsCleanly() throws {
+        for track in library.index.tracks {
+            try FileManager.default.removeItem(at: try XCTUnwrap(library.url(for: track)))
+        }
+        player.cycleRepeat()
+        XCTAssertEqual(player.queue.repeatMode, .all)
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        XCTAssertNil(player.queue.current)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertLessThanOrEqual(player.queue.history.count, ids.count + 1)
+    }
+
+    func testResumeAfterTimerExpiredWhilePausedKeepsPlaying() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        player.now = { t0 }
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.startSleepTimer(minutes: 15)
+        player.pause()
+        player.now = { t0.addingTimeInterval(3600) }
+        player.resume()
+        player.tick(1)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertFalse(player.sleepTimer.isActive)
+    }
 }
