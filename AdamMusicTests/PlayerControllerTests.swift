@@ -1,0 +1,106 @@
+import XCTest
+@testable import AdamMusic
+
+@MainActor
+final class PlayerControllerTests: XCTestCase {
+    private var library: LibraryController!
+    private var player: PlayerController!
+    private var ids: [SongID] = []
+
+    override func setUp() async throws {
+        let base = try makeTempDir("player-controller")
+        let local = base.appendingPathComponent("Local", isDirectory: true)
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        for i in 1...4 {
+            try AudioFixture.writeSilence(to: local.appendingPathComponent("S\(i) - Artist.wav"), seconds: 30)
+        }
+        library = LibraryController(store: Store(directory: base.appendingPathComponent("Store")), localRoot: local)
+        await library.rescan()
+        player = PlayerController(library: library)
+        ids = library.index.tracks.map(\.id)
+        XCTAssertEqual(ids.count, 4)
+    }
+
+    override func tearDown() async throws {
+        player?.pause()
+    }
+
+    func testSwipeQueueOrderAndToasts() {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.enqueue(ids[3])
+        XCTAssertEqual(player.toast, "Als Nächstes · Priorität 1")
+        player.enqueue(ids[2])
+        XCTAssertEqual(player.toast, "Als Nächstes · Priorität 2")
+        XCTAssertEqual(player.enqueueCount, 2)
+        XCTAssertEqual(player.queue.upNext, [ids[3], ids[2]])
+        player.next()
+        XCTAssertEqual(player.queue.current, ids[3])
+        player.next()
+        XCTAssertEqual(player.queue.current, ids[2])
+        player.next()
+        XCTAssertEqual(player.queue.current, ids[1])
+    }
+
+    func testEnqueueWhileIdleLoadsSongPaused() {
+        player.enqueue(ids[1])
+        XCTAssertEqual(player.queue.current, ids[1])
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertTrue(player.queue.upNext.isEmpty)
+        XCTAssertEqual(player.toast, "Bereit zum Abspielen")
+        XCTAssertEqual(player.currentTrack?.title, "S2")
+    }
+
+    func testSleepTimerExpiryPausesPlayback() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        player.now = { t0 }
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.startSleepTimer(minutes: 15)
+        XCTAssertTrue(player.sleepTimer.isActive)
+        player.tick(1)
+        XCTAssertTrue(player.isPlaying)
+        player.now = { t0.addingTimeInterval(15 * 60) }
+        player.tick(2)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(player.sleepTimer.isActive)
+        XCTAssertEqual(player.toast, "Sleep-Timer abgelaufen")
+    }
+
+    func testInvalidSleepDurationIsIgnored() {
+        player.startSleepTimer(minutes: 20)
+        XCTAssertFalse(player.sleepTimer.isActive)
+    }
+
+    func testMissingFileIsSkipped() throws {
+        try FileManager.default.removeItem(at: try XCTUnwrap(library.url(for: library.index.tracks[1])))
+        player.play(ids: ids, startAt: 1, contextName: "Songs")
+        XCTAssertEqual(player.queue.current, ids[2])
+        XCTAssertTrue(player.isPlaying)
+    }
+
+    func testAllFilesMissingStopsCleanly() throws {
+        for track in library.index.tracks {
+            try FileManager.default.removeItem(at: try XCTUnwrap(library.url(for: track)))
+        }
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        XCTAssertNil(player.queue.current)
+        XCTAssertFalse(player.isPlaying)
+    }
+
+    func testPreviousWithinThreeSecondsGoesBack() {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.next()
+        player.tick(1)
+        player.previous()
+        XCTAssertEqual(player.queue.current, ids[0])
+    }
+
+    func testRepeatCycles() {
+        XCTAssertEqual(player.queue.repeatMode, .off)
+        player.cycleRepeat()
+        XCTAssertEqual(player.queue.repeatMode, .all)
+        player.cycleRepeat()
+        XCTAssertEqual(player.queue.repeatMode, .one)
+        player.cycleRepeat()
+        XCTAssertEqual(player.queue.repeatMode, .off)
+    }
+}
