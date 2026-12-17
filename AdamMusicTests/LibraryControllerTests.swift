@@ -1,0 +1,108 @@
+import XCTest
+@testable import AdamMusic
+
+@MainActor
+final class LibraryControllerTests: XCTestCase {
+    private var base: URL!
+
+    override func setUp() async throws {
+        base = try makeTempDir("library-controller")
+        try FileManager.default.createDirectory(at: base.appendingPathComponent("Local"), withIntermediateDirectories: true)
+    }
+
+    private func makeController() -> LibraryController {
+        LibraryController(store: Store(directory: base.appendingPathComponent("Store")),
+                          localRoot: base.appendingPathComponent("Local"))
+    }
+
+    private func makeSpotiflac() throws -> URL {
+        let root = base.appendingPathComponent("SpotiFLAC", isDirectory: true)
+        let chill = root.appendingPathComponent("Chill", isDirectory: true)
+        try FileManager.default.createDirectory(at: chill, withIntermediateDirectories: true)
+        try AudioFixture.writeSilence(to: chill.appendingPathComponent("Song A - Artist.wav"), seconds: 1)
+        try AudioFixture.writeSilence(to: chill.appendingPathComponent("Song B - Artist.wav"), seconds: 1)
+        try AudioFixture.writeSilence(to: root.appendingPathComponent("Song C - Artist.wav"), seconds: 1)
+        return root
+    }
+
+    func testFolderPlaylistsAppearAfterChoosingFolder() async throws {
+        let library = makeController()
+        XCTAssertTrue(library.needsFolder)
+        await library.setFolder(try makeSpotiflac())
+        XCTAssertFalse(library.needsFolder)
+        XCTAssertEqual(library.index.tracks.count, 3)
+        XCTAssertEqual(library.playlists.map(\.name), ["Chill"])
+        XCTAssertEqual(library.playlists[0].items.map(\.title), ["Song A", "Song B"])
+        XCTAssertNotNil(library.url(for: library.index.tracks[0]))
+    }
+
+    func testCachedSongsStayVisibleWhenFolderIsGone() async throws {
+        let first = makeController()
+        await first.setFolder(try makeSpotiflac())
+        try FileManager.default.removeItem(at: base.appendingPathComponent("SpotiFLAC"))
+        let library = makeController()
+        XCTAssertTrue(library.folderAccessLost)
+        await library.rescan()
+        XCTAssertEqual(library.index.tracks.count, 3)
+        XCTAssertNil(library.url(for: library.index.tracks[0]))
+    }
+
+    func testFavoritesAndOwnPlaylistsPersist() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let first = library.index.tracks[0].id
+        let second = library.index.tracks[1].id
+        library.toggleFavorite(first)
+        let playlist = library.createPlaylist(name: "Mix")
+        library.add(first, to: playlist)
+        library.add(second, to: playlist)
+        library.moveItem(from: 1, to: 0, in: playlist)
+        library.renamePlaylist(playlist, to: "Mix 2")
+
+        let reopened = makeController()
+        XCTAssertTrue(reopened.isFavorite(first))
+        XCTAssertEqual(reopened.favorites.map(\.id), [first])
+        XCTAssertEqual(reopened.userData.ownPlaylists.first?.name, "Mix 2")
+        XCTAssertEqual(reopened.userData.ownPlaylists.first?.songs, [second, first])
+        reopened.removeItem(at: 0, from: playlist)
+        XCTAssertEqual(reopened.userData.ownPlaylists.first?.songs, [first])
+        reopened.deletePlaylist(playlist)
+        XCTAssertTrue(reopened.userData.ownPlaylists.isEmpty)
+        reopened.toggleFavorite(first)
+        XCTAssertFalse(reopened.isFavorite(first))
+    }
+
+    func testBackupImportReplacesPreviousImport() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        await library.importBackup(from: try backupZip([("Chill", ["Song B", "Song A"]), ("Road", ["Song C"])], in: base))
+        XCTAssertEqual(library.userData.importedPlaylists.map(\.name), ["Chill", "Road"])
+        let chill = try XCTUnwrap(library.playlists.first { $0.name == "Chill" })
+        XCTAssertEqual(chill.source, .backup)
+        XCTAssertEqual(chill.items.map(\.title), ["Song B", "Song A"])
+
+        await library.importBackup(from: try backupZip([("Gym", ["Song C"])], in: base))
+        XCTAssertEqual(library.userData.importedPlaylists.map(\.name), ["Gym"])
+        XCTAssertEqual(Set(library.playlists.map(\.name)), ["Gym", "Chill"])
+    }
+
+    func testBrokenBackupLeavesDataUntouched() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        await library.importBackup(from: try backupZip([("Road", ["Song C"])], in: base))
+        library.message = nil
+        let bad = base.appendingPathComponent("bad.zip")
+        try Data("nope".utf8).write(to: bad)
+        await library.importBackup(from: bad)
+        XCTAssertNotNil(library.message)
+        XCTAssertEqual(library.userData.importedPlaylists.map(\.name), ["Road"])
+    }
+
+    func testHideFolderRemovesFolderPlaylist() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        library.hideFolder("Chill")
+        XCTAssertTrue(library.playlists.isEmpty)
+        XCTAssertEqual(makeController().userData.hiddenFolders, ["Chill"])
+    }
+}
