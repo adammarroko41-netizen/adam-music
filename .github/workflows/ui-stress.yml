@@ -29,7 +29,12 @@ jobs:
           xcodebuild test -project AdamMusic.xcodeproj -scheme AdamMusic \
             -destination "id=$SIM_ID" -only-testing:AdamMusicUITests \
             -test-iterations "${{ inputs.iterations }}" -run-tests-until-failure \
-            -resultBundlePath build/ui-stress.xcresult | xcbeautify --renderer github-actions
+            -resultBundlePath build/ui-stress.xcresult | tee build/raw.log | xcbeautify --renderer github-actions
+      - name: Schrittzeiten
+        if: always()
+        run: |
+          grep -E "^ +t = " build/raw.log | awk '{ t = $3 + 0; if (t >= prev) printf "%7.1fs %s\n", t - prev, $0; prev = t }' \
+            | sort -rn | head -30 || true
       - name: Testergebnisse bei Fehler
         if: failure()
         uses: actions/upload-artifact@v4

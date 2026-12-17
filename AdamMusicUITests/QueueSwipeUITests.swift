@@ -43,7 +43,9 @@ final class QueueSwipeUITests: XCTestCase {
         let fifteen = app.buttons["15 Minuten"]
         require(fifteen.waitForExistence(timeout: 5), "Menüpunkt 15 Minuten fehlt")
         fifteen.tap()
-        XCTAssertEqual(sleep.value as? String, "aktiv")
+        let active = NSPredicate(format: "value == %@", "aktiv")
+        require(XCTWaiter.wait(for: [expectation(for: active, evaluatedWith: sleep)], timeout: 5) == .completed,
+                "Sleep-Timer zeigt nicht „aktiv“")
 
         app.buttons["closePlayer"].tap()
         require(mini.waitForExistence(timeout: 10), "Mini-Player nach Schließen fehlt")

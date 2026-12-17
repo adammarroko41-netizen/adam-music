@@ -7,7 +7,6 @@ struct PlayerView: View {
     @Environment(LibraryController.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var showQueue = false
-    @State private var scrub: Double?
     @State private var dragOffset: CGFloat = 0
 
     var body: some View {
@@ -16,7 +15,7 @@ struct PlayerView: View {
             header
             if showQueue { QueueView() } else { artwork(track) }
             titleRow(track)
-            scrubber
+            ScrubberView()
             transport
             VolumeSlider().frame(height: 34)
             bottomBar
@@ -83,29 +82,6 @@ struct PlayerView: View {
         }
     }
 
-    private var scrubber: some View {
-        let total = max(player.duration, 1)
-        let position = min(scrub ?? player.elapsed, total)
-        return VStack(spacing: 4) {
-            Slider(value: Binding(get: { position }, set: { scrub = $0 }), in: 0...total,
-                   onEditingChanged: { editing in
-                       if !editing, let target = scrub {
-                           player.seek(to: target)
-                           scrub = nil
-                       }
-                   })
-                .tint(.white)
-                .accessibilityLabel("Position")
-            HStack {
-                Text(format(position))
-                Spacer()
-                Text("-" + format(total - position))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
-        }
-    }
-
     private var transport: some View {
         HStack {
             Spacer()
@@ -136,9 +112,12 @@ struct PlayerView: View {
                     Button("Timer aus", role: .destructive) { player.cancelSleepTimer() }
                 }
             } label: {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    if let remaining = player.sleepTimer.remaining(at: context.date) {
-                        Label(format(remaining), systemImage: "moon.zzz.fill").font(.subheadline.monospacedDigit())
+                Group {
+                    if player.sleepTimer.isActive {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Label(formatTime(player.sleepTimer.remaining(at: context.date) ?? 0), systemImage: "moon.zzz.fill")
+                                .font(.subheadline.monospacedDigit())
+                        }
                     } else {
                         Image(systemName: "moon.zzz").font(.title3)
                     }
@@ -173,11 +152,6 @@ struct PlayerView: View {
         }
         .ignoresSafeArea()
     }
-
-    private func format(_ seconds: Double) -> String {
-        let total = Int(max(0, seconds).rounded(.down))
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
 }
 
 struct VolumeSlider: UIViewRepresentable {
@@ -199,4 +173,38 @@ struct AirPlayButton: UIViewRepresentable {
     }
 
     func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+}
+
+/// Only this view reads `elapsed`, so the 0.5 s progress updates do not re-render the whole player.
+struct ScrubberView: View {
+    @Environment(PlayerController.self) private var player
+    @State private var scrub: Double?
+
+    var body: some View {
+        let total = max(player.duration, 1)
+        let position = min(scrub ?? player.elapsed, total)
+        VStack(spacing: 4) {
+            Slider(value: Binding(get: { position }, set: { scrub = $0 }), in: 0...total,
+                   onEditingChanged: { editing in
+                       if !editing, let target = scrub {
+                           player.seek(to: target)
+                           scrub = nil
+                       }
+                   })
+                .tint(.white)
+                .accessibilityLabel("Position")
+            HStack {
+                Text(formatTime(position))
+                Spacer()
+                Text("-" + formatTime(total - position))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
+        }
+    }
+}
+
+func formatTime(_ seconds: Double) -> String {
+    let total = Int(max(0, seconds).rounded(.down))
+    return String(format: "%d:%02d", total / 60, total % 60)
 }
