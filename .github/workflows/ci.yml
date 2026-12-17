@@ -71,7 +71,7 @@ jobs:
             xcrun xcresulttool get test-results tests --path "$r" --compact 2>/dev/null \
               | python3 -c 'import json,sys
           def walk(n):
-              if n.get("result")=="Failed" and n.get("nodeType") in ("Failure Message","Test Case"):
+              if n.get("nodeType")=="Failure Message" or (n.get("result")=="Failed" and n.get("nodeType")=="Test Case"):
                   print(n.get("nodeType"), "|", n.get("name"))
               for c in n.get("children",[]): walk(c)
           for t in json.load(sys.stdin).get("testNodes",[]): walk(t)' || true
