@@ -1,0 +1,83 @@
+import Foundation
+
+enum RootKind: String, Codable, Hashable { case spotiflac, local }
+
+/// Tags as read from a file; any field may be missing.
+struct ScannedMetadata: Equatable {
+    var title: String?
+    var artist: String?
+    var albumArtist: String?
+    var album: String?
+    var trackNumber: Int?
+    var discNumber: Int?
+    var isrc: String?
+    var duration: Double = 0
+}
+
+struct Track: Codable, Hashable, Identifiable {
+    var id: SongID
+    var root: RootKind
+    var relativePath: String
+    var title: String
+    var artist: String
+    var albumArtist: String?
+    var album: String
+    var trackNumber: Int?
+    var discNumber: Int?
+    var isrc: String?
+    var duration: Double
+    var created: Date
+    var modified: Date
+    var fileSize: Int64
+
+    var primaryArtist: String { Normalizer.primaryArtist(artist) }
+    var displayAlbumArtist: String { albumArtist ?? primaryArtist }
+    var albumKey: String { Normalizer.norm(displayAlbumArtist) + "|" + Normalizer.norm(album) }
+    /// Name of the playlist folder if the file sits directly in a subfolder of the SpotiFLAC root.
+    var playlistFolder: String? {
+        guard root == .spotiflac else { return nil }
+        let parts = relativePath.split(separator: "/")
+        return parts.count == 2 ? String(parts[0]) : nil
+    }
+    /// Deterministic tie-break between duplicate files.
+    var sortPath: String { relativePath + "\u{0}" + root.rawValue }
+
+    static func make(root: RootKind, relativePath: String, metadata m: ScannedMetadata,
+                     created: Date, modified: Date, fileSize: Int64) -> Track {
+        let parsed = FilenameParser.parse((relativePath as NSString).lastPathComponent)
+        let title = m.title.nonBlank ?? parsed.title
+        let artist = m.artist.nonBlank ?? parsed.artist
+        let parent = (relativePath as NSString).deletingLastPathComponent
+        let album = m.album.nonBlank
+            ?? (parent.isEmpty ? FilenameParser.unknownAlbum : (parent as NSString).lastPathComponent)
+        return Track(id: SongID.make(isrc: m.isrc, title: title, artist: artist), root: root,
+                     relativePath: relativePath, title: title, artist: artist,
+                     albumArtist: m.albumArtist.nonBlank, album: album, trackNumber: m.trackNumber,
+                     discNumber: m.discNumber, isrc: m.isrc.nonBlank, duration: m.duration,
+                     created: created, modified: modified, fileSize: fileSize)
+    }
+}
+
+enum FilenameParser {
+    static let unknownArtist = "Unbekannter Künstler"
+    static let unknownAlbum = "Unbekanntes Album"
+
+    /// "Title - Artist.ext" (SpotiFLAC default), split at the last " - ".
+    static func parse(_ filename: String) -> (title: String, artist: String) {
+        let base = (filename as NSString).deletingPathExtension
+        if let range = base.range(of: " - ", options: .backwards) {
+            let title = base[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+            let artist = base[range.upperBound...].trimmingCharacters(in: .whitespaces)
+            if !title.isEmpty && !artist.isEmpty { return (title, artist) }
+        }
+        return (base, unknownArtist)
+    }
+}
+
+extension Optional where Wrapped == String {
+    /// nil for nil, empty or whitespace-only strings; trimmed otherwise.
+    var nonBlank: String? {
+        guard let s = self?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        return s
+    }
+}
