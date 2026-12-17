@@ -41,10 +41,12 @@ jobs:
       - name: Unit- und Integrationstests
         run: |
           set -o pipefail
+          REPEAT=()
+          if [ "$ITERATIONS" -gt 1 ]; then REPEAT=(-test-iterations "$ITERATIONS" -run-tests-until-failure); fi
           xcodebuild test -project AdamMusic.xcodeproj -scheme AdamMusic \
             -destination "id=$SIM_ID" \
             -only-testing:"${ONLY:-AdamMusicTests}" \
-            -test-iterations "$ITERATIONS" -run-tests-until-failure \
+            "${REPEAT[@]}" \
             -resultBundlePath build/unit.xcresult | xcbeautify --renderer github-actions
       - name: UI-Test
         if: env.ONLY == ''
