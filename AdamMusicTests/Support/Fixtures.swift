@@ -21,3 +21,33 @@ func makeTempDir(_ name: String = UUID().uuidString) throws -> URL {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
+
+/// Zips a directory with Foundation only (NSFileCoordinator .forUploading), no extra dependency.
+func zipDirectory(_ dir: URL, to dest: URL) throws {
+    var coordinationError: NSError?
+    var copyError: Error?
+    NSFileCoordinator().coordinate(readingItemAt: dir, options: .forUploading, error: &coordinationError) { zipURL in
+        do {
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.copyItem(at: zipURL, to: dest)
+        } catch { copyError = error }
+    }
+    if let error = coordinationError ?? copyError { throw error }
+}
+
+/// A SpotiFLAC-like backup ZIP: playlists with tracks by title, artist "Artist".
+func backupZip(_ playlists: [(String, [String])], in base: URL) throws -> URL {
+    let dir = base.appendingPathComponent("backup-src-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let lists: [[String: Any]] = playlists.map { name, titles in
+        let tracks: [[String: Any]] = titles.map { title in
+            ["key": title, "track": ["name": title, "artistName": "Artist", "duration": 1] as [String: Any]]
+        }
+        return ["id": name, "name": name, "tracks": tracks]
+    }
+    let json: [String: Any] = ["playlists": lists]
+    try JSONSerialization.data(withJSONObject: json).write(to: dir.appendingPathComponent("collections.json"))
+    let zip = base.appendingPathComponent("backup-\(UUID().uuidString).zip")
+    try zipDirectory(dir, to: zip)
+    return zip
+}
