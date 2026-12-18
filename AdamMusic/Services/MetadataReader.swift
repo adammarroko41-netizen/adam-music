@@ -38,6 +38,7 @@ enum MetadataReader {
             do {
                 metadata.duration = try OggConverter.convert(url, to: target)
             } catch {
+                try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 FileManager.default.createFile(atPath: OggConverter.failureMarker(for: target).path, contents: nil)
             }
         }
