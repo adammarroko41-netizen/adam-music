@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import AdamMusic
 
@@ -206,5 +207,25 @@ final class LibraryControllerTests: XCTestCase {
         await library.rescan()
         XCTAssertNil(library.playlists.first { $0.name == "mix" })
     }
-}
 
+    func testOggSongInFolderPlaysFromItsConvertedCopy() async throws {
+        let root = try makeSpotiflac()
+        let ogg = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "opus-stereo", withExtension: "ogg"))
+        let song = root.appendingPathComponent("Langer Mix - DJ.ogg")
+        try FileManager.default.copyItem(at: ogg, to: song)
+        let library = makeController()
+        await library.setFolder(root)
+        let track = try XCTUnwrap(library.index.tracks.first { $0.relativePath == "Langer Mix - DJ.ogg" })
+        let url = try XCTUnwrap(library.url(for: track))
+        XCTAssertEqual(url.pathExtension, "m4a")
+        XCTAssertTrue(url.path.hasPrefix(library.convertedRoot.path))
+        let playable = try await AVURLAsset(url: url).load(.isPlayable)
+        XCTAssertTrue(playable)
+
+        // Gone from the folder: the converted copy is cleaned up as well.
+        try FileManager.default.removeItem(at: song)
+        await library.rescan()
+        XCTAssertNil(library.index.tracks.first { $0.relativePath == "Langer Mix - DJ.ogg" })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+}

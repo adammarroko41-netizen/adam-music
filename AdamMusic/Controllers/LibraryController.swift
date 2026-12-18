@@ -21,6 +21,8 @@ final class LibraryController {
 
     @ObservationIgnored let store: Store
     @ObservationIgnored let localRoot: URL
+    /// Converted copies of Ogg files (iOS cannot play Ogg). Not in Documents, so they never show up in the Files app.
+    var convertedRoot: URL { store.directory.appendingPathComponent("Converted", isDirectory: true) }
 
     init(store: Store, localRoot: URL) {
         self.store = store
@@ -67,7 +69,15 @@ final class LibraryController {
         let base = track.root == .local ? localRoot : track.root == .spotiflac ? spotiflacRoot : extraRoot(track.root)
         guard let url = base?.appendingPathComponent(track.relativePath),
               FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return url
+        guard let converted = convertedURL(for: track) else { return url }
+        return FileManager.default.fileExists(atPath: converted.path) ? converted : nil
+    }
+
+    /// Where an Ogg track's playable copy lives; nil for every other format.
+    func convertedURL(for track: Track) -> URL? {
+        guard OggPacketReader.extensions.contains((track.relativePath as NSString).pathExtension.lowercased()) else { return nil }
+        return OggConverter.convertedURL(in: convertedRoot, root: track.root, relativePath: track.relativePath,
+                                         size: track.fileSize, modified: track.modified)
     }
 
     func rescan() async {
@@ -87,15 +97,17 @@ final class LibraryController {
         }
         let scanRoots = roots
         let cache = files
+        let converted = convertedRoot
         let (scanned, lists) = await Task.detached(priority: .userInitiated) {
             let lists = scanRoots.filter { $0.kind != .local }.flatMap { FolderAccess.playlistFiles(in: $0.url, kind: $0.kind) }
-            return (await FolderAccess.scan(roots: scanRoots, cache: cache), lists)
+            return (await FolderAccess.scan(roots: scanRoots, cache: cache, converted: converted), lists)
         }.value
         // Folder unreachable: keep showing what we knew instead of an empty library.
         let scannedKinds = Set(scanRoots.map(\.kind))
         let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
         let kept = cache.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
         let updated = scanned + kept
+        OggConverter.removeAll(in: converted, except: Set(updated.compactMap { convertedURL(for: $0)?.lastPathComponent }))
         // An unreachable folder keeps its known playlists, like its songs.
         let updatedLists = lists + playlistFiles.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
         if updated != files || updatedLists != playlistFiles {

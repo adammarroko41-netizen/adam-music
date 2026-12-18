@@ -27,6 +27,23 @@ enum MetadataReader {
         return (m, artwork ?? nil)
     }
 
+    /// Ogg: tags from the file itself, sound from the converted copy, which is made here if it is missing.
+    /// A file that cannot be converted gets a marker, so it is not tried again on every scan; it shows up but cannot play.
+    static func readOgg(url: URL, convertingTo target: URL) async -> (metadata: ScannedMetadata, artwork: Data?) {
+        let info = OggPacketReader.info(url: url)
+        var metadata = info?.tags.metadata ?? ScannedMetadata()
+        if FileManager.default.fileExists(atPath: target.path) {
+            metadata.duration = await duration(of: AVURLAsset(url: target))
+        } else if !FileManager.default.fileExists(atPath: OggConverter.failureMarker(for: target).path) {
+            do {
+                metadata.duration = try OggConverter.convert(url, to: target)
+            } catch {
+                FileManager.default.createFile(atPath: OggConverter.failureMarker(for: target).path, contents: nil)
+            }
+        }
+        return (metadata, info?.tags.picture)
+    }
+
     private static func duration(of asset: AVURLAsset) async -> Double {
         guard let time = try? await asset.load(.duration), time.isNumeric else { return 0 }
         return time.seconds

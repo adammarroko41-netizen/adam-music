@@ -11,6 +11,8 @@ packages:
   LNPopupUI:
     url: https://github.com/LeoNatan/LNPopupUI
     from: "4.0.6"
+  StbVorbis:
+    path: Packages/StbVorbis
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -25,6 +27,7 @@ targets:
       - package: ZIPFoundation
       - package: LNPopupUI
         product: LNPopupUI-Static
+      - package: StbVorbis
     info:
       path: Config/AdamMusic-Info.plist
       properties:

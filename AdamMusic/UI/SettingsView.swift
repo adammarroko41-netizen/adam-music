@@ -10,6 +10,9 @@ struct SettingsView: View {
     @State private var pick: Pick?
     @State private var pickFiles = false
 
+    /// Ogg is not always filed under „audio“ by iOS, so its extensions are named as well.
+    private static let importTypes: [UTType] = [.audio] + OggPacketReader.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
+
     var body: some View {
         Form {
             Section {
@@ -28,7 +31,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.addFolder")
                 // Own importer on its own row: two importers on one view would cancel each other out.
                 Button { pickFiles = true } label: { Label("Einzelne Dateien importieren", systemImage: "doc.badge.plus") }
-                    .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+                    .fileImporter(isPresented: $pickFiles, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
                         if case .success(let urls) = result, !urls.isEmpty { Task { await library.importFiles(urls) } }
                     }
             } header: {

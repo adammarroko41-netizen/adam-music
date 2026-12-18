@@ -15,6 +15,7 @@ struct FileEntry {
 
 enum FolderAccess {
     static let audioExtensions: Set<String> = ["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"]
+        .union(OggPacketReader.extensions)
 
     static func makeBookmark(for url: URL) throws -> Data {
         try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -67,19 +68,33 @@ enum FolderAccess {
     }
 
     /// Incremental: a file with the same root, path, size and modification date reuses its cached track.
-    static func scan(roots: [ScanRoot], cache: [Track]) async -> [Track] {
+    /// Ogg files are converted into `converted` (once); without that folder they are left out.
+    static func scan(roots: [ScanRoot], cache: [Track], converted: URL? = nil) async -> [Track] {
         var cached: [String: Track] = [:]
         for track in cache { cached[track.root.rawValue + "/" + track.relativePath] = track }
         var result: [Track] = []
         for root in roots {
             for file in listAudioFiles(in: root.url) {
+                var oggTarget: URL?
+                if OggPacketReader.extensions.contains(file.url.pathExtension.lowercased()) {
+                    guard let converted else { continue }
+                    oggTarget = OggConverter.convertedURL(in: converted, root: root.kind, relativePath: file.relativePath,
+                                                          size: file.size, modified: file.modified)
+                }
                 if let hit = cached[root.kind.rawValue + "/" + file.relativePath],
-                   hit.fileSize == file.size, hit.modified == file.modified {
+                   hit.fileSize == file.size, hit.modified == file.modified,
+                   oggTarget.map({ OggConverter.isDone($0) }) ?? true {
                     result.append(hit)
                     continue
                 }
                 // ponytail: one file at a time; use a TaskGroup if the first scan of a big library feels slow
-                let (metadata, artwork) = await MetadataReader.read(url: file.url)
+                let read: (metadata: ScannedMetadata, artwork: Data?)
+                if let oggTarget {
+                    read = await MetadataReader.readOgg(url: file.url, convertingTo: oggTarget)
+                } else {
+                    read = await MetadataReader.read(url: file.url)
+                }
+                let (metadata, artwork) = read
                 let track = Track.make(root: root.kind, relativePath: file.relativePath, metadata: metadata,
                                        created: file.created, modified: file.modified, fileSize: file.size)
                 if !ArtworkCache.hasArtwork(for: track.albumKey), let cover = artwork ?? sidecarCover(next: file.url) {
