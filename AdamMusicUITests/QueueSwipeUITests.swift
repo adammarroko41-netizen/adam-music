@@ -27,11 +27,9 @@ final class QueueSwipeUITests: XCTestCase {
 
         // „•••“ on a row → „Zur Warteschlange hinzufügen“ keeps the priority order.
         let more = app.buttons["more.Test Song 4"]
-        require(more.waitForExistence(timeout: 10), "•••-Knopf an Song 4 fehlt")
-        more.tap()
+        tapWhenReady(more, "•••-Knopf an Song 4 fehlt")
         let menuEnqueue = app.buttons["menu.enqueue"]
-        require(menuEnqueue.waitForExistence(timeout: 5), "Menüpunkt Zur Warteschlange hinzufügen fehlt")
-        menuEnqueue.tap()
+        tapWhenReady(menuEnqueue, "Menüpunkt Zur Warteschlange hinzufügen fehlt")
         let third = app.staticTexts.matching(NSPredicate(format: "label == %@", "Als Nächstes · Priorität 3")).firstMatch
         require(third.waitForExistence(timeout: 5), "Kein Toast „Priorität 3“ nach dem Menü")
 
@@ -61,14 +59,11 @@ final class QueueSwipeUITests: XCTestCase {
         // Sleep timer via the player's „•••“ menu.
         XCTAssertFalse(app.descendants(matching: .any)["sleepTimerIndicator"].exists)
         let playerMore = app.buttons["moreButton"]
-        require(playerMore.waitForExistence(timeout: 5), "•••-Knopf im Player fehlt")
-        playerMore.tap()
+        tapWhenReady(playerMore, "•••-Knopf im Player fehlt")
         let sleep = app.buttons["menu.sleepTimer"]
-        require(sleep.waitForExistence(timeout: 5), "Menüpunkt Sleeptimer fehlt")
-        sleep.tap()
+        tapWhenReady(sleep, "Menüpunkt Sleeptimer fehlt")
         let fifteen = app.buttons["15 Minuten"]
-        require(fifteen.waitForExistence(timeout: 5), "Menüpunkt 15 Minuten fehlt")
-        fifteen.tap()
+        tapWhenReady(fifteen, "Menüpunkt 15 Minuten fehlt")
         require(app.descendants(matching: .any)["sleepTimerIndicator"].waitForExistence(timeout: 5),
                 "Sleep-Timer-Anzeige erscheint nicht")
 
@@ -90,6 +85,13 @@ final class QueueSwipeUITests: XCTestCase {
             usleep(100_000)
         }
         require(false, "Kein Toast nach Wischen auf \(title)")
+    }
+
+    /// Sheets slide in; a tap during the animation lands beside the target, so wait until it is hittable.
+    private func tapWhenReady(_ element: XCUIElement, _ message: String) {
+        let ready = NSPredicate(format: "exists == true AND hittable == true")
+        require(XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: 10) == .completed, message)
+        element.tap()
     }
 
     private func waitFor(_ element: XCUIElement, value: String) {
