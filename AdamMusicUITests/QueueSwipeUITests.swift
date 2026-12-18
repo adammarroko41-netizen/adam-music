@@ -21,6 +21,9 @@ final class QueueSwipeUITests: XCTestCase {
         first.tap()
         let mini = app.descendants(matching: .any)["miniPlayer"].firstMatch
         require(mini.waitForExistence(timeout: 10), "Mini-Player erscheint nicht")
+        // Paused, so a slow CI machine can never let song 1 end and pull song 2 out of the queue.
+        tapWhenReady(mini.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
+        require(mini.buttons["Wiedergabe"].waitForExistence(timeout: 5), "Wiedergabe pausiert nicht")
 
         enqueue("Test Song 2")
         enqueue("Test Song 3")
