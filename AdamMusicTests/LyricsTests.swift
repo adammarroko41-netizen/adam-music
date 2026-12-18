@@ -17,6 +17,20 @@ final class LyricsTests: XCTestCase {
         XCTAssertEqual(lines, [LyricLine(time: 62.5, text: "Hallo")])
     }
 
+    /// Exactly what SpotiFLAC wrote into the user's „$100,000,000“ file.
+    func testSpotiflacWordSyncedLyricsWithVoiceTags() throws {
+        let raw = """
+        [02:09.10]v1: <02:09.105>tens, <02:09.566>twenties, <02:10.017>that'll <02:10.433>get <02:10.700>you <02:10.932>all—<02:11.398>
+        [02:12.88]v1: <02:12.881>Clap<02:13.558>
+        v1: <02:14.354>Yeah, <02:14.809>clap<02:15.292>
+        """
+        let lines = try XCTUnwrap(Lyrics.parse(raw))
+        XCTAssertEqual(lines.map(\.text), ["tens, twenties, that'll get you all—", "Clap", "Yeah, clap"])
+        for (line, expected) in zip(lines, [129.1, 132.88, 134.354]) {
+            XCTAssertEqual(line.time ?? -1, expected, accuracy: 0.001)
+        }
+    }
+
     func testPlainLyricsStayUnchanged() {
         let lines = Lyrics.parse("Zeile [nicht entfernen]\nZwei")
         XCTAssertEqual(texts(lines), ["Zeile [nicht entfernen]", "Zwei"])

@@ -25,7 +25,7 @@ struct PlayerView: View {
             }
             .padding(.bottom, 30)
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 22)
         .foregroundStyle(.white)
         .background { background(track) }
         .overlay(alignment: .top) { ToastView().padding(.top, 30) }
@@ -95,7 +95,7 @@ struct PlayerView: View {
             .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
             .scaleEffect(player.isPlaying ? 1 : 0.82)
             .animation(.spring(response: 0.45, dampingFraction: 0.7), value: player.isPlaying)
-            .padding(.top, 14)
+            .padding(.top, 6)
             .frame(maxHeight: .infinity, alignment: .top)
     }
 

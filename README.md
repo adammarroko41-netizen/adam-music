@@ -2,7 +2,8 @@
 
 Lokaler Musikplayer für iOS im Stil von Apple Music. Spielt die Musik aus dem SpotiFLAC-Ordner,
 übernimmt SpotiFLAC-Playlists (gleiche Namen, gleiche Reihenfolge) und hat eine Swipe-Warteschlange,
-ein „•••“-Menü pro Song, Favoriten, Songtexte, Endlos-Wiedergabe, Überblenden und einen Sleep-Timer.
+ein „•••“-Menü pro Song, Favoriten, mitlaufende Songtexte, Endlos-Wiedergabe, Überblenden (1–12 s) und einen Sleep-Timer.
+Mini- und Vollbild-Player kommen von [LNPopupUI](https://github.com/LeoNatan/LNPopupUI) (Swift Package, statisch eingebunden).
 
 ## Installieren (ohne Mac)
 
@@ -11,17 +12,23 @@ ein „•••“-Menü pro Song, Favoriten, Songtexte, Endlos-Wiedergabe, Üb
 2. Mit **Sideloadly** (Windows): iPhone per Kabel verbinden, IPA hineinziehen, Apple-ID eingeben, Start.
    Alternativ **AltStore**/**SideStore**.
 3. Auf dem iPhone: *Einstellungen → Datenschutz & Sicherheit → Entwicklermodus* einschalten (Neustart),
-   danach *Einstellungen → Allgemein → VPN & Geräteverwaltung* → Entwickler-App vertrauen.
-4. Mit kostenloser Apple-ID muss die App alle 7 Tage neu signiert werden (AltStore macht das automatisch).
-
-## Erste Schritte
+   danach *Einstellungen → Allgemein → VPN & Geräte## Erste Schritte
 
 1. App öffnen → **SpotiFLAC-Ordner auswählen** → *Auf meinem iPhone → SpotiFLAC*.
-2. Für Playlists in exakter Reihenfolge: in SpotiFLAC ein Backup erstellen (ohne Erweiterungen/Geheimnisse),
-   dann in Adam Music *Bibliothek → ⋯ → SpotiFLAC-Backup importieren*.
-3. Song nach rechts wischen = **Als Nächstes** (Priorität 1, 2, 3 …). Dasselbe geht über **•••** →
-   *Zur Warteschlange hinzufügen*. Im „•••“-Menü gibt es außerdem Playlist, Album, Künstler und Sleeptimer.
-4. In der Warteschlange: Zufall, Wiederholen, **∞ Endlos** (zufällige Songs, wenn die Warteschlange leer ist)
+2. Weitere Musik: *Einstellungen → Ordner hinzufügen* (beliebig viele Ordner) oder *Einzelne Dateien importieren*
+   (die Dateien werden in die App kopiert).
+3. Für Playlists in exakter Reihenfolge: in SpotiFLAC ein Backup erstellen (ohne Erweiterungen/Geheimnisse),
+   dann *Einstellungen → Backup importieren*.
+4. Song nach rechts wischen = **Als Nächstes** (Platz 1, 2, 3 …). Dasselbe geht über **•••** →
+   *Zur Warteschlange hinzufügen*. Zurück von Platz 2 auf 1 und wieder Weiter spielt Platz 2, nicht Platz 3.
+5. Player: Mini-Player antippen oder hochwischen, Herunterwischen schließt. Mond = Sleep-Timer (blendet am Ende aus),
+   Sprechblase = Songtext, Liste = Warteschlange mit Zufall, Wiederholen, **∞ Endlos** und **Überblenden**.
+6. *Songs → Auswählen*: mehrere Songs auf einmal in eine Playlist legen. Die Startseite zeigt **Zuletzt gespielt**.
+
+Hintergrund-Wiedergabe steht in `project.yml` (`UIBackgroundModes: audio`); die App braucht keine kostenpflichtigen
+Entitlements und lässt sich mit kostenloser Apple-ID signieren.
+
+schlange: Zufall, Wiederholen, **∞ Endlos** (zufällige Songs, wenn die Warteschlange leer ist)
    und **Überblenden** (6 Sekunden zwischen Songs).
 
 ## Entwicklung

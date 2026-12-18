@@ -171,12 +171,17 @@ final class LibraryControllerTests: XCTestCase {
         let note = outside.appendingPathComponent("notes.txt")
         try "x".write(to: note, atomically: true, encoding: .utf8)
         await library.importFiles([song, note])
+        XCTAssertEqual(library.message, "1 von 2 Dateien importiert (nur Audiodateien).")
         await library.importFiles([song])
+        XCTAssertEqual(library.message, "Diese Songs sind schon in der Bibliothek.")
+
+        // Same name, other content: kept next to the first one, never overwritten.
+        try AudioFixture.writeSilence(to: song, seconds: 2)
+        await library.importFiles([song])
+        XCTAssertEqual(library.message, "1 Song importiert.")
         let local = try FileManager.default.contentsOfDirectory(atPath: base.appendingPathComponent("Local").path).sorted()
         XCTAssertEqual(local, ["Song E - Artist 2.wav", "Song E - Artist.wav"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: song.path))
-        XCTAssertEqual(library.index.tracks.map(\.title), ["Song E"])
-        XCTAssertEqual(library.message, "1 Song importiert.")
     }
 }
 

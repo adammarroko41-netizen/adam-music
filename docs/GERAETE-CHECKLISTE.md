@@ -13,9 +13,18 @@ Diese Punkte kann nur ein echtes iPhone prüfen. Bitte abhaken und Auffälliges 
 - [ ] Zweimal nach rechts wischen → Warteschlange zeigt Priorität 1 und 2 in dieser Reihenfolge
 - [ ] „•••“ an einem Song → *Zur Warteschlange hinzufügen* → kommt hinter die gewischten Songs (Priorität 3 …)
 - [ ] „•••“ → *Zu Playlist hinzufügen* → Song steht in der Playlist; *Zum Album* / *Zum Künstler* öffnen die richtige Seite
-- [ ] „•••“ im Player → *Sleeptimer* 15 min, iPhone sperren → nach 15 min ist die Musik aus
+- [ ] Mond-Knopf im Player → 15 Minuten, iPhone sperren → nach 15 min wird die Musik leiser und ist dann aus
 - [ ] Stern im Player → Song erscheint unter Favoriten, auch nach App-Neustart
 - [ ] Zeitbalken ziehen springt an die Stelle; Lautstärkebalken ändert die iPhone-Lautstärke
-- [ ] Song mit Songtext aus SpotiFLAC → Sprechblase unten links zeigt den Text
+- [ ] Song mit Songtext aus SpotiFLAC → Sprechblase unten links: aktuelle Zeile hell, Text läuft mit, Tippen auf eine Zeile springt dorthin
 - [ ] Überblenden an → Songende blendet hörbar in den nächsten Song über, ohne Pause
 - [ ] ∞ Endlos an, letzten Song laufen lassen → Musik geht mit zufälligen Songs weiter
+- [ ] Priorität 1, 2, 3 einreihen, bei 2 auf Zurück → Priorität 1 → Weiter → wieder Priorität 2, dann 3
+- [ ] Weißes Cover → weiße Balken; farbiges Cover → Balken in der Coverfarbe
+- [ ] Mini-Player unten antippen oder hochwischen öffnet den Player, Herunterwischen schließt ihn
+- [ ] „•••“-Menü ist nur so hoch wie seine Einträge, unten bleibt nichts leer
+- [ ] Einstellungen → Ordner hinzufügen (z. B. Downloads) → Songs daraus erscheinen; nach links wischen entfernt den Ordner
+- [ ] Einstellungen → Einzelne Dateien importieren → Songs erscheinen
+- [ ] Einstellungen → Überblenden an, Dauer auf 12 s → Übergang ist deutlich länger als bei 1 s
+- [ ] Album oder Playlist abspielen → erscheint auf der Startseite unter „Zuletzt gespielt“
+- [ ] Songs → Auswählen → mehrere Songs antippen → zur Playlist hinzufügen → alle stehen in der Playlist

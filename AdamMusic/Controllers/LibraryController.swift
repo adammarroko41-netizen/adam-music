@@ -137,12 +137,17 @@ final class LibraryController {
 
     /// Single files from the Files app are copied into the app's own folder, so they stay playable without a bookmark.
     func importFiles(_ urls: [URL]) async {
-        var copied = 0
+        var copied = 0, present = 0
         for url in urls where FolderAccess.audioExtensions.contains(url.pathExtension.lowercased()) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let base = url.deletingPathExtension().lastPathComponent
             var target = localRoot.appendingPathComponent(url.lastPathComponent)
+            // Same name and size = imported before; a second copy would only show up as a duplicate.
+            if Self.fileSize(target) != nil, Self.fileSize(target) == Self.fileSize(url) {
+                present += 1
+                continue
+            }
             var n = 2
             while FileManager.default.fileExists(atPath: target.path) {
                 target = localRoot.appendingPathComponent("\(base) \(n).\(url.pathExtension)")
@@ -154,10 +159,18 @@ final class LibraryController {
                 copied += 1
             } catch { continue }
         }
-        message = copied == urls.count
-            ? "\(copied) \(copied == 1 ? "Song" : "Songs") importiert."
-            : "\(copied) von \(urls.count) Dateien importiert (nur Audiodateien)."
+        if copied == 0 && present > 0 {
+            message = "Diese Songs sind schon in der Bibliothek."
+        } else if copied + present == urls.count {
+            message = "\(copied) \(copied == 1 ? "Song" : "Songs") importiert."
+        } else {
+            message = "\(copied) von \(urls.count) Dateien importiert (nur Audiodateien)."
+        }
         await rescan()
+    }
+
+    private static func fileSize(_ url: URL) -> Int? {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
     }
 
     func removeFolder(_ id: UUID) {
