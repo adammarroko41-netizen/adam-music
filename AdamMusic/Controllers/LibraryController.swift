@@ -6,6 +6,8 @@ import Observation
 @Observable
 final class LibraryController {
     private(set) var files: [Track] = []
+    /// .m3u8 playlists found in the music folders (SpotiFLAC exports them).
+    private(set) var playlistFiles: [M3UPlaylist] = []
     private(set) var index = LibraryIndex(files: [])
     private(set) var playlists: [ResolvedPlaylist] = []
     private(set) var userData = UserData()
@@ -28,7 +30,9 @@ final class LibraryController {
         if loaded.recovered {
             message = "Gespeicherte Daten waren beschädigt und wurden gesichert. Die App startet mit leerem Stand."
         }
-        files = store.loadIndex().files
+        let cached = store.loadIndex()
+        files = cached.files
+        playlistFiles = cached.playlistFiles
         if let bookmark = userData.folderBookmark {
             if let resolved = FolderAccess.resolve(bookmark: bookmark) {
                 spotiflacRoot = resolved.url
@@ -83,17 +87,21 @@ final class LibraryController {
         }
         let scanRoots = roots
         let cache = files
-        let scanned = await Task.detached(priority: .userInitiated) {
-            await FolderAccess.scan(roots: scanRoots, cache: cache)
+        let (scanned, lists) = await Task.detached(priority: .userInitiated) {
+            let lists = scanRoots.filter { $0.kind != .local }.flatMap { FolderAccess.playlistFiles(in: $0.url, kind: $0.kind) }
+            return (await FolderAccess.scan(roots: scanRoots, cache: cache), lists)
         }.value
         // Folder unreachable: keep showing what we knew instead of an empty library.
         let scannedKinds = Set(scanRoots.map(\.kind))
         let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
         let kept = cache.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
         let updated = scanned + kept
-        if updated != files {
+        // An unreachable folder keeps its known playlists, like its songs.
+        let updatedLists = lists + playlistFiles.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
+        if updated != files || updatedLists != playlistFiles {
             files = updated
-            try? store.save(IndexCache(files: files))
+            playlistFiles = updatedLists
+            try? store.save(IndexCache(files: files, playlistFiles: playlistFiles))
             rebuild()
         }
         isScanning = false
@@ -177,7 +185,8 @@ final class LibraryController {
         userData.extraFolders.removeAll { $0.id == id }
         extraRoots[id] = nil
         files.removeAll { $0.root == .extra(id) }
-        try? store.save(IndexCache(files: files))
+        playlistFiles.removeAll { $0.root == .extra(id) }
+        try? store.save(IndexCache(files: files, playlistFiles: playlistFiles))
         changed()
     }
 
@@ -282,7 +291,11 @@ final class LibraryController {
         index = LibraryIndex(files: files)
         playlists = PlaylistResolver.resolve(
             own: userData.ownPlaylists, imported: userData.importedPlaylists,
-            folders: LibraryIndex.folderPlaylists(files: files, hidden: userData.hiddenFolders), index: index)
+            folders: LibraryIndex.folderPlaylists(files: files, hidden: userData.hiddenFolders),
+            files: playlistFiles.filter { !userData.hiddenFolders.contains($0.name) },
+            fileIDs: Dictionary(files.map { (M3UPlaylist.fileKey(($0.relativePath as NSString).lastPathComponent), $0.id) },
+                                uniquingKeysWith: { first, _ in first }),
+            index: index)
     }
 }
 

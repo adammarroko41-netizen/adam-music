@@ -44,6 +44,7 @@ struct PlaylistsView: View {
         case .own: "music.note.list"
         case .backup: "arrow.down.doc"
         case .folder: "folder"
+        case .file: "doc.plaintext"
         }
     }
 }
@@ -97,7 +98,7 @@ struct PlaylistDetailView: View {
                     Button(role: .destructive) { library.deletePlaylist(id); dismiss() } label: {
                         Label("Löschen", systemImage: "trash")
                     }
-                case .folder:
+                case .folder, .file:
                     Button { library.hideFolder(playlist.name); dismiss() } label: {
                         Label("Ordner ausblenden", systemImage: "eye.slash")
                     }

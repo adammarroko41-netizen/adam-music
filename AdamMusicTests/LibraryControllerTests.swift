@@ -183,5 +183,28 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertEqual(local, ["Song E - Artist 2.wav", "Song E - Artist.wav"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: song.path))
     }
+
+    func testPlaylistFileInSpotiflacFolderBecomesPlaylistInFileOrder() async throws {
+        let root = try makeSpotiflac()
+        let m3u = """
+        #EXTM3U
+        #EXTINF:1,Artist - Song C
+        /var/mobile/Containers/Data/Application/X/Documents/SpotiFLAC/Song C - Artist.wav
+        #EXTINF:1,Artist - Song A
+        /var/mobile/Containers/Data/Application/X/Documents/SpotiFLAC/Chill/Song A - Artist.wav
+        """
+        try m3u.write(to: root.appendingPathComponent("mix.m3u8"), atomically: true, encoding: .utf8)
+        let library = makeController()
+        await library.setFolder(root)
+        let mix = try XCTUnwrap(library.playlists.first { $0.name == "mix" })
+        XCTAssertEqual(mix.items.map(\.title), ["Song C", "Song A"])
+        XCTAssertEqual(mix.playableIDs.count, 2)
+
+        // Survives a restart from the cache and goes away with the file.
+        XCTAssertNotNil(makeController().playlists.first { $0.name == "mix" })
+        try FileManager.default.removeItem(at: root.appendingPathComponent("mix.m3u8"))
+        await library.rescan()
+        XCTAssertNil(library.playlists.first { $0.name == "mix" })
+    }
 }
 

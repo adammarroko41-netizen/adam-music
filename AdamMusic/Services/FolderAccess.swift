@@ -50,6 +50,22 @@ enum FolderAccess {
         return result.sorted { $0.relativePath < $1.relativePath }
     }
 
+    /// .m3u/.m3u8 files anywhere in the folder; the file name (without extension) names the playlist.
+    static func playlistFiles(in root: URL, kind: RootKind) -> [M3UPlaylist] {
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
+                                                               options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        else { return [] }
+        var result: [M3UPlaylist] = []
+        for case let url as URL in enumerator where M3UPlaylist.extensions.contains(url.pathExtension.lowercased()) {
+            guard let data = try? Data(contentsOf: url), data.count <= 5 << 20 else { continue }
+            let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            var playlist = M3UPlaylist.parse(text, name: url.deletingPathExtension().lastPathComponent)
+            playlist.root = kind
+            result.append(playlist)
+        }
+        return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// Incremental: a file with the same root, path, size and modification date reuses its cached track.
     static func scan(roots: [ScanRoot], cache: [Track]) async -> [Track] {
         var cached: [String: Track] = [:]

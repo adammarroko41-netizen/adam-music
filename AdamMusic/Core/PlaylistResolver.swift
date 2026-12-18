@@ -9,7 +9,7 @@ struct PlaylistItem: Hashable {
 }
 
 struct ResolvedPlaylist: Identifiable, Hashable {
-    enum Source: Hashable { case own(UUID), backup, folder }
+    enum Source: Hashable { case own(UUID), backup, folder, file }
     let id: String
     let name: String
     let source: Source
@@ -35,6 +35,7 @@ enum PlaylistResolver {
     }
 
     static func resolve(own: [OwnPlaylist], imported: [ImportedPlaylist], folders: [FolderPlaylist],
+                        files: [M3UPlaylist] = [], fileIDs: [String: SongID] = [:],
                         index: LibraryIndex) -> [ResolvedPlaylist] {
         var result = own.map { playlist in
             ResolvedPlaylist(id: "own:\(playlist.id.uuidString)", name: playlist.name, source: .own(playlist.id),
@@ -56,6 +57,17 @@ enum PlaylistResolver {
         for folder in folders where !mergedFolders.contains(folder.name) {
             result.append(ResolvedPlaylist(id: "folder:\(folder.name)", name: folder.name, source: .folder,
                                            items: folder.songs.map { item(for: $0, in: index) }))
+        }
+        for playlist in files {
+            let items = playlist.entries.map { entry -> PlaylistItem in
+                let title = entry.title ?? FilenameParser.parse(entry.fileName).title
+                let artist = entry.artist ?? FilenameParser.parse(entry.fileName).artist
+                // File name first (exact file), then title + artist + duration like the backup.
+                let id = fileIDs[M3UPlaylist.fileKey(entry.fileName)].flatMap { index.byID[$0] != nil ? $0 : nil }
+                    ?? match(ImportedEntry(title: title, artist: artist, durationSeconds: entry.duration), in: index)
+                return id.map { item(for: $0, in: index) } ?? PlaylistItem(songID: nil, title: title, artist: artist)
+            }
+            result.append(ResolvedPlaylist(id: "file:\(playlist.name)", name: playlist.name, source: .file, items: items))
         }
         return result
     }

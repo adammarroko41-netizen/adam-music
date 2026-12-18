@@ -17,8 +17,9 @@ Mini- und Vollbild-Player kommen von [LNPopupUI](https://github.com/LeoNatan/LNP
 1. App öffnen → **SpotiFLAC-Ordner auswählen** → *Auf meinem iPhone → SpotiFLAC*.
 2. Weitere Musik: *Einstellungen → Ordner hinzufügen* (beliebig viele Ordner) oder *Einzelne Dateien importieren*
    (die Dateien werden in die App kopiert).
-3. Für Playlists in exakter Reihenfolge: in SpotiFLAC ein Backup erstellen (ohne Erweiterungen/Geheimnisse),
-   dann *Einstellungen → Backup importieren*.
+3. Playlists: Exportiert SpotiFLAC eine Playlist als **.m3u8** in den SpotiFLAC-Ordner, erscheint sie automatisch
+   mit dem Dateinamen als Namen (z. B. `mix.m3u8` → „mix“) und in derselben Reihenfolge. Alternativ ein
+   SpotiFLAC-Backup (ohne Erweiterungen/Geheimnisse) über *Einstellungen → Backup importieren*.
 4. Song nach rechts wischen = **Als Nächstes** (Platz 1, 2, 3 …). Dasselbe geht über **•••** →
    *Zur Warteschlange hinzufügen*. Zurück von Platz 2 auf 1 und wieder Weiter spielt Platz 2, nicht Platz 3.
 5. Player: Mini-Player antippen oder hochwischen, Herunterwischen schließt. Mond = Sleep-Timer (blendet am Ende aus),

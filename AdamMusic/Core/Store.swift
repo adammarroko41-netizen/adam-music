@@ -52,6 +52,7 @@ extension UserData {
 struct IndexCache: Codable, Equatable {
     var version = 1
     var files: [Track] = []
+    var playlistFiles: [M3UPlaylist] = []
 }
 
 /// Two JSON files, written atomically. A user-data file that cannot be read is moved aside,
