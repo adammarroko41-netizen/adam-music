@@ -102,6 +102,40 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertEqual(q.advance(auto: true), b)
     }
 
+    func testBackFromPriorityTwoThenNextReturnsToPriorityTwo() {
+        var q = queue([a, b, c])
+        q.enqueue(x); q.enqueue(y); q.enqueue(z)
+        q.advance(auto: false)         // x = Priorität 1
+        q.advance(auto: false)         // y = Priorität 2
+        XCTAssertEqual(q.back(elapsed: 0), .previous(x))
+        XCTAssertEqual(q.advance(auto: false), y)
+        XCTAssertEqual(q.advance(auto: false), z)
+        XCTAssertEqual(q.advance(auto: false), b)
+    }
+
+    func testSeveralBacksReplayForwardInOrder() {
+        var q = queue([a, b, c])
+        q.enqueue(x); q.enqueue(y)
+        q.advance(auto: false)         // x
+        q.advance(auto: false)         // y
+        q.advance(auto: false)         // b
+        XCTAssertEqual(q.back(elapsed: 0), .previous(y))
+        XCTAssertEqual(q.back(elapsed: 0), .previous(x))
+        XCTAssertEqual(q.peekNext(), y)
+        XCTAssertEqual(q.advance(auto: false), y)
+        XCTAssertEqual(q.advance(auto: false), b)
+        XCTAssertEqual(q.advance(auto: false), c)
+    }
+
+    func testNewContextForgetsSongsSkippedBack() {
+        var q = queue([a, b, c])
+        q.enqueue(x)
+        q.advance(auto: false)         // x
+        q.back(elapsed: 0)             // a
+        q.play(context: [d], startAt: 0)
+        XCTAssertNil(q.advance(auto: false))
+    }
+
     func testShuffleOnlyShufflesRemainingContextAndKeepsUpNext() {
         var q = queue([a, b, c, d], at: 1)
         q.enqueue(x)
