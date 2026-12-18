@@ -30,7 +30,7 @@ final class Router {
 }
 
 extension View {
-    /// Presents the „•••“ sheet; `active` keeps root and player from presenting it twice.
+    /// Presents the „•••“ sheet (only the root does, see RootView).
     func songMenuSheet(active: Bool) -> some View { modifier(SongMenuPresenter(active: active)) }
 
     /// Destinations the router can push onto the library stack.

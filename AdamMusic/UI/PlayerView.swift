@@ -33,7 +33,6 @@ struct PlayerView: View {
         // Swiping down closes the player (LNPopupUI); VoiceOver users use the escape gesture.
         .accessibilityAction(.escape) { router.showPlayer = false }
         .environment(\.colorScheme, .dark)
-        .songMenuSheet(active: true)
         .popupItem { nowPlayingItem(track) }
         .onChange(of: player.queue.current) { _, current in
             if current == nil { router.showPlayer = false }

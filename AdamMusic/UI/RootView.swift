@@ -35,7 +35,8 @@ struct RootView: View {
         .overlay(alignment: .top) { if !router.showPlayer { ToastView() } }
         .animation(.spring, value: player.toast)
         .sensoryFeedback(.success, trigger: player.enqueueCount)
-        .songMenuSheet(active: !router.showPlayer)
+        // Always from here: a sheet inside the LNPopupUI player never shows, one from the root covers the player too.
+        .songMenuSheet(active: true)
         .alert("Hinweis", isPresented: Binding(get: { library.message != nil }, set: { if !$0 { library.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
