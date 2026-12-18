@@ -167,4 +167,26 @@ final class PlaybackQueueTests: XCTestCase {
         q.play(context: [c], startAt: 3)
         XCTAssertEqual(q.current, a)
     }
+
+    func testAppendToContextExtendsUpcomingAndKeepsShuffleBase() {
+        var q = queue([a, b])
+        q.advance(auto: true)
+        XCTAssertTrue(q.upcomingContext.isEmpty)
+        q.appendToContext([c, d])
+        XCTAssertEqual(q.upcomingContext, [c, d])
+        XCTAssertEqual(q.advance(auto: true), c)
+        q.setShuffle(true)
+        q.setShuffle(false)
+        XCTAssertEqual(q.context, [a, b, c, d])
+        XCTAssertEqual(q.current, c)
+    }
+
+    func testAppendToContextWithoutContextStartsAtFirstAppended() {
+        var q = PlaybackQueue()
+        q.enqueue(x)
+        q.advance(auto: false)
+        XCTAssertEqual(q.current, x)
+        q.appendToContext([c])
+        XCTAssertEqual(q.peekNext(), c)
+    }
 }

@@ -20,7 +20,10 @@ final class PlayerController {
     @ObservationIgnored private let engine = AudioEngine()
     @ObservationIgnored private var nowPlaying: NowPlayingBridge?
 
-    init(library: LibraryController) {
+    private(set) var autoplay = false
+    private(set) var crossfade = false
+
+    init(library: LibraryController, defaults: UserDefaults = .standard) {
         self.library = library
         engine.onEnded = { [weak self] in self?.handleEnded() }
         engine.onFailed = { [weak self] in self?.skipUnplayable() }
@@ -100,6 +103,10 @@ final class PlayerController {
     func moveUpNext(from source: Int, to destination: Int) { queue.moveUpNext(from: source, to: destination) }
     func removeUpNext(at index: Int) { queue.removeUpNext(at: index) }
     func removeUpcoming(at offset: Int) { queue.removeUpcoming(at: offset) }
+
+    func setAutoplay(_ on: Bool) {}
+    func setCrossfade(_ on: Bool) {}
+    func crossfadeStarted(to url: URL) {}
 
     func startSleepTimer(minutes: Int) {
         if sleepTimer.start(minutes: minutes, now: now()) { toast = "Sleep-Timer: \(minutes) Minuten" }

@@ -128,4 +128,70 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertTrue(player.isPlaying)
         XCTAssertFalse(player.sleepTimer.isActive)
     }
+
+    private func freshDefaults() -> UserDefaults {
+        let name = "player-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    func testAutoplayKeepsMusicGoingAfterContextEnds() {
+        let defaults = freshDefaults()
+        player = PlayerController(library: library, defaults: defaults)
+        player.play(ids: [ids[0]], startAt: 0, contextName: "Einzeln")
+        XCTAssertTrue(player.queue.upcomingContext.isEmpty)
+        player.setAutoplay(true)
+        let upcoming = player.queue.upcomingContext
+        XCTAssertFalse(upcoming.isEmpty)
+        XCTAssertFalse(upcoming.contains(ids[0]))
+        XCTAssertEqual(Set(upcoming).count, upcoming.count)
+        player.next()
+        XCTAssertNotNil(player.queue.current)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertTrue(PlayerController(library: library, defaults: defaults).autoplay)
+    }
+
+    func testAutoplayOffStopsAtEndOfContext() {
+        player = PlayerController(library: library, defaults: freshDefaults())
+        XCTAssertFalse(player.autoplay)
+        player.play(ids: [ids[0]], startAt: 0, contextName: "Einzeln")
+        player.next()
+        XCTAssertNil(player.queue.current)
+    }
+
+    func testAutoplayDoesNotOverrideRepeatAll() {
+        player = PlayerController(library: library, defaults: freshDefaults())
+        player.cycleRepeat()
+        player.play(ids: [ids[0], ids[1]], startAt: 0, contextName: "Zwei")
+        player.setAutoplay(true)
+        XCTAssertEqual(player.queue.upcomingContext, [ids[1]])
+    }
+
+    func testCrossfadeSettingPersists() {
+        let defaults = freshDefaults()
+        player = PlayerController(library: library, defaults: defaults)
+        XCTAssertFalse(player.crossfade)
+        player.setCrossfade(true)
+        XCTAssertTrue(PlayerController(library: library, defaults: defaults).crossfade)
+    }
+
+    func testCrossfadeStartAdvancesQueueInStep() throws {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.enqueue(ids[3])
+        let nextURL = try XCTUnwrap(library.url(for: try XCTUnwrap(library.track(for: ids[3]))))
+        player.crossfadeStarted(to: nextURL)
+        XCTAssertEqual(player.queue.current, ids[3])
+        XCTAssertTrue(player.queue.upNext.isEmpty)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.elapsed, 0)
+    }
+
+    func testCrossfadeToStaleSongLoadsTheRealNext() throws {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        let staleURL = try XCTUnwrap(library.url(for: try XCTUnwrap(library.track(for: ids[2]))))
+        player.crossfadeStarted(to: staleURL)
+        XCTAssertEqual(player.queue.current, ids[1])
+        XCTAssertTrue(player.isPlaying)
+    }
 }

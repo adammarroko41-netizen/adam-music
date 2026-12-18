@@ -48,3 +48,7 @@ enum MetadataReader {
         return value > 0 ? value : nil
     }
 }
+
+extension MetadataReader {
+    static func lyrics(url: URL) async -> String? { nil }
+}
