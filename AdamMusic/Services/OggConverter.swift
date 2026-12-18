@@ -126,12 +126,11 @@ enum OggConverter {
             output.frameLength = 0
             var error: NSError?
             let status = converter.convert(to: output, error: &error) { _, inputStatus in
-                guard let packet = pending, !packet.isEmpty,
-                      let buffer = AVAudioCompressedBuffer(format: opusFormat, packetCapacity: 1, maximumPacketSize: packet.count)
-                else {
+                guard let packet = pending, !packet.isEmpty else {
                     inputStatus.pointee = .endOfStream
                     return nil
                 }
+                let buffer = AVAudioCompressedBuffer(format: opusFormat, packetCapacity: 1, maximumPacketSize: packet.count)
                 packet.withUnsafeBytes { buffer.data.copyMemory(from: $0.baseAddress!, byteCount: packet.count) }
                 buffer.packetDescriptions?[0] = AudioStreamPacketDescription(
                     mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(packet.count))
