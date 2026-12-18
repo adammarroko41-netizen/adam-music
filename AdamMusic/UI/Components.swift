@@ -110,6 +110,8 @@ struct SongList: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("song.\(track.title)")
+                    .accessibilityValue(player.queue.upNext.firstIndex(of: track.id)
+                        .map { "In der Warteschlange: Platz \($0 + 1)" } ?? "")
                     .songActions(track)
                 }
             }

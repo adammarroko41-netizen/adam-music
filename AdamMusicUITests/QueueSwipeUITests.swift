@@ -81,27 +81,29 @@ final class QueueSwipeUITests: XCTestCase {
                 "Mini-Player nach Schließen fehlt")
     }
 
+    /// Swipes until the row reports its queue place. The row's value stays (unlike the 1.6 s toast),
+    /// so a slow machine can never make the test swipe twice and queue the song twice.
     private func enqueue(_ title: String) {
         let row = app.buttons["song.\(title)"]
         require(row.waitForExistence(timeout: 10), "\(title) fehlt")
-        // A full swipe enqueues at once; a partial one reveals the button. The toast lives ~1.6 s, so poll both.
+        // A full swipe enqueues at once; a partial one reveals the button.
         // A tap while the button is still sliding in only closes the row, so let it settle and retry the swipe.
+        let queued = NSPredicate(format: "value BEGINSWITH %@", "In der Warteschlange")
         let action = app.buttons["Als Nächstes"]
-        let toast = app.staticTexts["toast"]
         for _ in 0..<3 {
             row.swipeRight()
             let deadline = Date().addingTimeInterval(4)
             while Date() < deadline {
-                if toast.exists { return }
+                if queued.evaluate(with: row) { return }
                 if action.exists && action.isHittable {
                     usleep(500_000)
-                    if toast.exists { return }
+                    if queued.evaluate(with: row) { return }
                     if action.exists { action.tap() }
                 }
-                usleep(100_000)
+                usleep(200_000)
             }
         }
-        require(false, "Kein Toast nach Wischen auf \(title)")
+        require(false, "\(title) kommt nach dem Wischen nicht in die Warteschlange")
     }
 
     /// Several songs at once into a new playlist, then settings and „Zuletzt gespielt“.

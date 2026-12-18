@@ -38,6 +38,11 @@ jobs:
         run: xcodegen generate
       - name: Simulator wählen
         run: echo "SIM_ID=$(bash scripts/pick-simulator.sh)" >> "$GITHUB_ENV"
+      - name: Simulator hochfahren
+        # Fully booted before the first test: a half-booted simulator made the first app launch time out.
+        run: |
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
       - name: Unit- und Integrationstests
         run: |
           set -o pipefail
