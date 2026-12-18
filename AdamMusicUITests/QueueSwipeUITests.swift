@@ -25,6 +25,16 @@ final class QueueSwipeUITests: XCTestCase {
         enqueue("Test Song 2")
         enqueue("Test Song 3")
 
+        // „•••“ on a row → „Zur Warteschlange hinzufügen“ keeps the priority order.
+        let more = app.buttons["more.Test Song 4"]
+        require(more.waitForExistence(timeout: 10), "•••-Knopf an Song 4 fehlt")
+        more.tap()
+        let menuEnqueue = app.buttons["menu.enqueue"]
+        require(menuEnqueue.waitForExistence(timeout: 5), "Menüpunkt Zur Warteschlange hinzufügen fehlt")
+        menuEnqueue.tap()
+        let third = app.staticTexts.matching(NSPredicate(format: "label == %@", "Als Nächstes · Priorität 3")).firstMatch
+        require(third.waitForExistence(timeout: 5), "Kein Toast „Priorität 3“ nach dem Menü")
+
         mini.tap()
         let queueButton = app.buttons["queueButton"]
         require(queueButton.waitForExistence(timeout: 10), "Warteschlangen-Knopf fehlt")
@@ -34,18 +44,33 @@ final class QueueSwipeUITests: XCTestCase {
         require(one.waitForExistence(timeout: 5), "upnext-1 fehlt")
         XCTAssertEqual(one.label, "Test Song 2")
         XCTAssertEqual(app.staticTexts["upnext-2"].label, "Test Song 3")
-        XCTAssertFalse(app.staticTexts["upnext-3"].exists)
+        XCTAssertEqual(app.staticTexts["upnext-3"].label, "Test Song 4")
+        XCTAssertFalse(app.staticTexts["upnext-4"].exists)
 
-        let sleep = app.buttons["sleepTimerButton"]
-        require(sleep.waitForExistence(timeout: 5), "Sleep-Timer-Knopf fehlt")
-        XCTAssertEqual(sleep.value as? String, "aus")
+        // ∞ and crossfade switch on and back off (settings persist across launches).
+        for id in ["autoplayButton", "crossfadeButton"] {
+            let toggle = app.buttons[id]
+            require(toggle.waitForExistence(timeout: 5), "\(id) fehlt")
+            XCTAssertEqual(toggle.value as? String, "aus")
+            toggle.tap()
+            waitFor(toggle, value: "an")
+            toggle.tap()
+            waitFor(toggle, value: "aus")
+        }
+
+        // Sleep timer via the player's „•••“ menu.
+        XCTAssertFalse(app.descendants(matching: .any)["sleepTimerIndicator"].exists)
+        let playerMore = app.buttons["moreButton"]
+        require(playerMore.waitForExistence(timeout: 5), "•••-Knopf im Player fehlt")
+        playerMore.tap()
+        let sleep = app.buttons["menu.sleepTimer"]
+        require(sleep.waitForExistence(timeout: 5), "Menüpunkt Sleeptimer fehlt")
         sleep.tap()
         let fifteen = app.buttons["15 Minuten"]
         require(fifteen.waitForExistence(timeout: 5), "Menüpunkt 15 Minuten fehlt")
         fifteen.tap()
-        let active = NSPredicate(format: "value == %@", "aktiv")
-        require(XCTWaiter.wait(for: [expectation(for: active, evaluatedWith: sleep)], timeout: 5) == .completed,
-                "Sleep-Timer zeigt nicht „aktiv“")
+        require(app.descendants(matching: .any)["sleepTimerIndicator"].waitForExistence(timeout: 5),
+                "Sleep-Timer-Anzeige erscheint nicht")
 
         app.buttons["closePlayer"].tap()
         require(mini.waitForExistence(timeout: 10), "Mini-Player nach Schließen fehlt")
@@ -65,6 +90,12 @@ final class QueueSwipeUITests: XCTestCase {
             usleep(100_000)
         }
         require(false, "Kein Toast nach Wischen auf \(title)")
+    }
+
+    private func waitFor(_ element: XCUIElement, value: String) {
+        let predicate = NSPredicate(format: "value == %@", value)
+        require(XCTWaiter.wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: 5) == .completed,
+                "\(element.identifier) zeigt nicht „\(value)“")
     }
 
     /// Fails with the current UI tree, so a CI log alone shows what was on screen.

@@ -72,7 +72,10 @@ struct PlaybackQueue {
     }
 
     /// Endless mode: more songs after the end of the context.
-    mutating func appendToContext(_ ids: [SongID]) {}
+    mutating func appendToContext(_ ids: [SongID]) {
+        context += ids
+        originalContext += ids
+    }
 
     /// Nothing playable: forget the current song so no phantom track stays loaded.
     mutating func stop() {

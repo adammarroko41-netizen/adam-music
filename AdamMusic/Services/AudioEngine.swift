@@ -1,6 +1,7 @@
 import AVFoundation
 
-/// One AVPlayer plus the audio session: background playback, interruptions, headphones.
+/// Two AVPlayers (the second only for crossfades) plus the audio session:
+/// background playback, interruptions, headphones.
 @MainActor
 final class AudioEngine {
     var onEnded: (@MainActor () -> Void)?
@@ -8,10 +9,20 @@ final class AudioEngine {
     var onTick: (@MainActor (Double) -> Void)?
     var onExternalPause: (@MainActor () -> Void)?
     var onExternalResume: (@MainActor () -> Void)?
+    /// Fired when a crossfade into the prepared song begins.
+    var onCrossfade: (@MainActor (URL) -> Void)?
+    /// 0 = off: songs follow each other without fading.
+    var crossfadeDuration: Double = 0
 
-    private let player = AVPlayer()
+    private let players = [AVPlayer(), AVPlayer()]
+    private var active = 0
+    private var player: AVPlayer { players[active] }
+    private var fadingOut: AVPlayer?
+    private var fadeTimer: Timer?
+    private var fadeStep = 0
+    private static let fadeSteps = 40
     private var observers: [NSObjectProtocol] = []
-    private var timeObserver: Any?
+    private var timeObservers: [Any] = []
     private var statusObservation: NSKeyValueObservation?
     private var prepared: (url: URL, item: AVPlayerItem)?
     private var wantsToPlay = false
@@ -20,7 +31,7 @@ final class AudioEngine {
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        player.automaticallyWaitsToMinimizeStalling = false
+        players.forEach { $0.automaticallyWaitsToMinimizeStalling = false }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated { self?.handleInterruption(note) }
@@ -40,27 +51,30 @@ final class AudioEngine {
                 self.onFailed?()
             }
         })
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.onTick?(time.seconds.isFinite ? time.seconds : 0) }
+        for p in players {
+            timeObservers.append(p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self, weak p] time in
+                MainActor.assumeIsolated {
+                    guard let self, p === self.player else { return }
+                    let seconds = time.seconds.isFinite ? time.seconds : 0
+                    self.onTick?(seconds)
+                    self.crossfadeIfDue(at: seconds)
+                }
+            })
         }
     }
 
     func load(url: URL, autoplay: Bool) {
+        finishFade()
         let item: AVPlayerItem
         if let prepared, prepared.url == url { item = prepared.item } else { item = AVPlayerItem(url: url) }
         prepared = nil
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            guard item.status == .failed else { return }
-            Task { @MainActor in
-                guard let self, item === self.player.currentItem else { return }
-                self.onFailed?()
-            }
-        }
+        observeFailure(of: item)
         player.replaceCurrentItem(with: item)
         if autoplay { play() } else { pause() }
     }
 
     func play() {
+        finishFade()
         if !sessionActive {
             sessionActive = (try? AVAudioSession.sharedInstance().setActive(true)) != nil
         }
@@ -69,6 +83,7 @@ final class AudioEngine {
     }
 
     func pause() {
+        finishFade()
         wantsToPlay = false
         player.pause()
     }
@@ -80,6 +95,7 @@ final class AudioEngine {
     }
 
     func seek(to seconds: Double) {
+        finishFade()
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
     }
 
@@ -90,11 +106,63 @@ final class AudioEngine {
         prepared = (url, AVPlayerItem(asset: AVURLAsset(url: url), automaticallyLoadedAssetKeys: [.duration, .isPlayable]))
     }
 
+    private func observeFailure(of item: AVPlayerItem) {
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in
+                guard let self, item === self.player.currentItem else { return }
+                self.onFailed?()
+            }
+        }
+    }
+
+    /// Starts the fade once the active song is within `crossfadeDuration` of its end and the next song is prepared.
+    private func crossfadeIfDue(at seconds: Double) {
+        guard crossfadeDuration > 0, fadeTimer == nil, wantsToPlay, let next = prepared,
+              let total = player.currentItem?.duration.seconds, total.isFinite,
+              total > crossfadeDuration * 2, total - seconds <= crossfadeDuration else { return }
+        prepared = nil
+        let old = player
+        active = 1 - active
+        observeFailure(of: next.item)
+        player.volume = 0
+        player.replaceCurrentItem(with: next.item)
+        player.play()
+        fadingOut = old
+        fadeStep = 0
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: max(total - seconds, 0.5) / Double(Self.fadeSteps), repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepFade() }
+        }
+        onCrossfade?(next.url)
+    }
+
+    private func stepFade() {
+        fadeStep += 1
+        let level = Float(fadeStep) / Float(Self.fadeSteps)
+        player.volume = level
+        fadingOut?.volume = 1 - level
+        if fadeStep >= Self.fadeSteps { finishFade() }
+    }
+
+    /// Any control during a fade ends it at once: the new song at full volume, the old one gone.
+    private func finishFade() {
+        fadeTimer?.invalidate()
+        fadeTimer = nil
+        if let old = fadingOut {
+            old.pause()
+            old.replaceCurrentItem(with: nil)
+            old.volume = 1
+            fadingOut = nil
+        }
+        player.volume = 1
+    }
+
     private func handleInterruption(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            finishFade()
             resumeAfterInterruption = wantsToPlay
             wantsToPlay = false
             sessionActive = false

@@ -3,23 +3,31 @@ import SwiftUI
 struct RootView: View {
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
+    @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showPlayer = false
 
     var body: some View {
-        TabView {
-            tab { LibraryHomeView() }
+        @Bindable var router = router
+        TabView(selection: $router.tab) {
+            NavigationStack(path: $router.libraryPath) { LibraryHomeView().libraryRoutes() }
+                .miniPlayerInset(player: player, router: router)
                 .tabItem { Label("Bibliothek", systemImage: "music.note.house.fill") }
-            tab { FavoritesView() }
-                .tabItem { Label("Favoriten", systemImage: "heart.fill") }
-            tab { SearchView() }
+                .tag(AppTab.library)
+            NavigationStack { FavoritesView() }
+                .miniPlayerInset(player: player, router: router)
+                .tabItem { Label("Favoriten", systemImage: "star.fill") }
+                .tag(AppTab.favorites)
+            NavigationStack { SearchView() }
+                .miniPlayerInset(player: player, router: router)
                 .tabItem { Label("Suche", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
         }
         .overlay(alignment: .top) { toast }
         .animation(.spring, value: player.toast)
         .sensoryFeedback(.success, trigger: player.enqueueCount)
-        .fullScreenCover(isPresented: $showPlayer) {
-            PlayerView().environment(library).environment(player)
+        .songMenuSheet(active: !router.showPlayer)
+        .fullScreenCover(isPresented: $router.showPlayer, onDismiss: { router.playerPanel = .artwork }) {
+            PlayerView().environment(library).environment(player).environment(router)
         }
         .alert("Hinweis", isPresented: Binding(get: { library.message != nil }, set: { if !$0 { library.message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -30,17 +38,6 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await library.rescan() } }
         }
-    }
-
-    private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        NavigationStack { content() }
-            .safeAreaInset(edge: .bottom) {
-                if player.queue.current != nil {
-                    MiniPlayer { showPlayer = true }
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 4)
-                }
-            }
     }
 
     @ViewBuilder
@@ -58,6 +55,18 @@ struct RootView: View {
                     try? await Task.sleep(for: .seconds(1.6))
                     if player.toast == text { player.toast = nil }
                 }
+        }
+    }
+}
+
+private extension View {
+    func miniPlayerInset(player: PlayerController, router: Router) -> some View {
+        safeAreaInset(edge: .bottom) {
+            if player.queue.current != nil {
+                MiniPlayer { router.showPlayer = true }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
+            }
         }
     }
 }

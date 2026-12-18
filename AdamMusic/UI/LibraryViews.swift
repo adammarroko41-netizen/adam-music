@@ -153,8 +153,8 @@ struct FavoritesView: View {
         SongList(tracks: library.favorites, contextName: "Favoriten")
             .overlay {
                 if library.favorites.isEmpty {
-                    ContentUnavailableView("Noch keine Favoriten", systemImage: "heart",
-                                           description: Text("Tippe im Player auf das Herz."))
+                    ContentUnavailableView("Noch keine Favoriten", systemImage: "star",
+                                           description: Text("Tippe im Player auf den Stern."))
                 }
             }
             .navigationTitle("Favoriten")

@@ -50,5 +50,12 @@ enum MetadataReader {
 }
 
 extension MetadataReader {
-    static func lyrics(url: URL) async -> String? { nil }
+    /// Read on demand when a song starts, never stored in the index.
+    static func lyrics(url: URL) async -> String? {
+        if url.pathExtension.lowercased() == "flac", let tags = FLACMetadataParser.read(url: url) {
+            return Lyrics.clean(tags.first("LYRICS") ?? tags.first("UNSYNCEDLYRICS"))
+        }
+        let lyrics = try? await AVURLAsset(url: url).load(.lyrics)
+        return Lyrics.clean(lyrics ?? nil)
+    }
 }

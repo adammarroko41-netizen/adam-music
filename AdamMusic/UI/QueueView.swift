@@ -6,7 +6,7 @@ struct QueueView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 toggle("Zufall", systemImage: "shuffle", on: player.queue.isShuffled) {
                     player.setShuffle(!player.queue.isShuffled)
                 }
@@ -16,6 +16,14 @@ struct QueueView: View {
                     player.cycleRepeat()
                 }
                 .accessibilityIdentifier("repeatButton")
+                toggle("Endlos", systemImage: "infinity", on: player.autoplay) {
+                    player.setAutoplay(!player.autoplay)
+                }
+                .accessibilityIdentifier("autoplayButton")
+                toggle("Überblenden", systemImage: "circle.circle", on: player.crossfade) {
+                    player.setCrossfade(!player.crossfade)
+                }
+                .accessibilityIdentifier("crossfadeButton")
             }
             List {
                 Section("Als Nächstes") {
@@ -50,7 +58,9 @@ struct QueueView: View {
 
     private func title(for id: SongID, identifier: String?) -> some View {
         let track = library.track(for: id)
-        return VStack(alignment: .leading, spacing: 1) {
+        return HStack(spacing: 10) {
+            ArtworkView(albumKey: track?.albumKey, cornerRadius: 4).frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 1) {
             Text(track?.title ?? "Nicht verfügbar")
                 .lineLimit(1)
                 .accessibilityIdentifier(identifier ?? "")
@@ -58,17 +68,21 @@ struct QueueView: View {
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
+            }
         }
     }
 
+    /// Apple-Music-style pill: white when on, translucent when off.
     private func toggle(_ title: String, systemImage: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(on ? .black : .white)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(Color.white.opacity(on ? 0.3 : 0.1), in: RoundedRectangle(cornerRadius: 8))
+                .frame(height: 36)
+                .background(Color.white.opacity(on ? 0.9 : 0.15), in: Capsule())
         }
+        .accessibilityLabel(title)
         .accessibilityValue(on ? "an" : "aus")
     }
 }

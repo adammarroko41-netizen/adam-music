@@ -35,7 +35,7 @@ struct SongRow: View {
             }
             Spacer(minLength: 0)
             if library.isFavorite(track.id) {
-                Image(systemName: "heart.fill").font(.caption).foregroundStyle(.tint).accessibilityLabel("Favorit")
+                Image(systemName: "star.fill").font(.caption).foregroundStyle(.tint).accessibilityLabel("Favorit")
             }
             if library.unplayable.contains(track.id) {
                 Image(systemName: "exclamationmark.circle").foregroundStyle(.secondary).accessibilityLabel("Nicht abspielbar")
@@ -46,14 +46,17 @@ struct SongRow: View {
     }
 }
 
-/// Swipe right = „Als Nächstes“ (full swipe allowed), long press = context menu. Used on every song row.
+/// Swipe right = „Als Nächstes“ (full swipe allowed), „•••“ = song menu, long press = context menu. Used on every song row.
 struct SongActions: ViewModifier {
     let track: Track
     @Environment(PlayerController.self) private var player
     @Environment(LibraryController.self) private var library
 
     func body(content: Content) -> some View {
-        content
+        HStack(spacing: 0) {
+            content
+            SongMenuButton(track: track)
+        }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button { player.enqueue(track.id) } label: {
                     Label("Als Nächstes", systemImage: "text.line.first.and.arrowtriangle.forward")
@@ -76,8 +79,8 @@ struct SongActions: ViewModifier {
                 }
                 Button { library.toggleFavorite(track.id) } label: {
                     library.isFavorite(track.id)
-                        ? Label("Aus Favoriten entfernen", systemImage: "heart.slash")
-                        : Label("Zu Favoriten", systemImage: "heart")
+                        ? Label("Aus Favoriten entfernen", systemImage: "star.slash")
+                        : Label("Zu Favoriten", systemImage: "star")
                 }
             }
     }

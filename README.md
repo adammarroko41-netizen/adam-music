@@ -2,7 +2,7 @@
 
 Lokaler Musikplayer für iOS im Stil von Apple Music. Spielt die Musik aus dem SpotiFLAC-Ordner,
 übernimmt SpotiFLAC-Playlists (gleiche Namen, gleiche Reihenfolge) und hat eine Swipe-Warteschlange,
-Favoriten und einen Sleep-Timer.
+ein „•••“-Menü pro Song, Favoriten, Songtexte, Endlos-Wiedergabe, Überblenden und einen Sleep-Timer.
 
 ## Installieren (ohne Mac)
 
@@ -19,7 +19,10 @@ Favoriten und einen Sleep-Timer.
 1. App öffnen → **SpotiFLAC-Ordner auswählen** → *Auf meinem iPhone → SpotiFLAC*.
 2. Für Playlists in exakter Reihenfolge: in SpotiFLAC ein Backup erstellen (ohne Erweiterungen/Geheimnisse),
    dann in Adam Music *Bibliothek → ⋯ → SpotiFLAC-Backup importieren*.
-3. Song nach rechts wischen = **Als Nächstes** (Priorität 1, 2, 3 …).
+3. Song nach rechts wischen = **Als Nächstes** (Priorität 1, 2, 3 …). Dasselbe geht über **•••** →
+   *Zur Warteschlange hinzufügen*. Im „•••“-Menü gibt es außerdem Playlist, Album, Künstler und Sleeptimer.
+4. In der Warteschlange: Zufall, Wiederholen, **∞ Endlos** (zufällige Songs, wenn die Warteschlange leer ist)
+   und **Überblenden** (6 Sekunden zwischen Songs).
 
 ## Entwicklung
 

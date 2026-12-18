@@ -19,12 +19,19 @@ final class PlayerController {
     @ObservationIgnored private let library: LibraryController
     @ObservationIgnored private let engine = AudioEngine()
     @ObservationIgnored private var nowPlaying: NowPlayingBridge?
+    @ObservationIgnored private let defaults: UserDefaults
+    static let crossfadeSeconds = 6.0
 
     private(set) var autoplay = false
     private(set) var crossfade = false
 
     init(library: LibraryController, defaults: UserDefaults = .standard) {
         self.library = library
+        self.defaults = defaults
+        autoplay = defaults.bool(forKey: "autoplay")
+        crossfade = defaults.bool(forKey: "crossfade")
+        engine.crossfadeDuration = crossfade ? Self.crossfadeSeconds : 0
+        engine.onCrossfade = { [weak self] url in self?.crossfadeStarted(to: url) }
         engine.onEnded = { [weak self] in self?.handleEnded() }
         engine.onFailed = { [weak self] in self?.skipUnplayable() }
         engine.onTick = { [weak self] seconds in self?.tick(seconds) }
@@ -75,6 +82,7 @@ final class PlayerController {
     }
 
     func next() {
+        topUpAutoplay()
         queue.advance(auto: false)
         loadCurrent(autoplay: true)
     }
@@ -104,9 +112,31 @@ final class PlayerController {
     func removeUpNext(at index: Int) { queue.removeUpNext(at: index) }
     func removeUpcoming(at offset: Int) { queue.removeUpcoming(at: offset) }
 
-    func setAutoplay(_ on: Bool) {}
-    func setCrossfade(_ on: Bool) {}
-    func crossfadeStarted(to url: URL) {}
+    /// ∞: when the queue runs dry, random songs from the library keep the music going.
+    func setAutoplay(_ on: Bool) {
+        autoplay = on
+        defaults.set(on, forKey: "autoplay")
+        topUpAutoplay()
+    }
+
+    func setCrossfade(_ on: Bool) {
+        crossfade = on
+        defaults.set(on, forKey: "crossfade")
+        engine.crossfadeDuration = on ? Self.crossfadeSeconds : 0
+    }
+
+    /// The engine already fades into `url`; move the queue along without reloading.
+    func crossfadeStarted(to url: URL) {
+        queue.advance(auto: true)
+        guard let id = queue.current, self.url(for: id) == url else {
+            loadCurrent(autoplay: true)
+            return
+        }
+        elapsed = 0
+        duration = library.track(for: id)?.duration ?? 0
+        setPlaying(true)
+        topUpAutoplay()
+    }
 
     func startSleepTimer(minutes: Int) {
         if sleepTimer.start(minutes: minutes, now: now()) { toast = "Sleep-Timer: \(minutes) Minuten" }
@@ -137,6 +167,7 @@ final class PlayerController {
                 elapsed = 0
                 duration = library.track(for: id)?.duration ?? 0
                 setPlaying(autoplay)
+                topUpAutoplay()
                 return
             }
             attempts += 1
@@ -152,6 +183,7 @@ final class PlayerController {
     }
 
     private func handleEnded() {
+        topUpAutoplay()
         queue.advance(auto: true)
         loadCurrent(autoplay: true)
     }
@@ -160,6 +192,15 @@ final class PlayerController {
         if let id = queue.current { library.markUnplayable(id) }
         queue.advance(auto: false)
         loadCurrent(autoplay: isPlaying)
+    }
+
+    /// Keeps a few random songs after the context while ∞ is on. Repeat-all already loops, so it wins.
+    private func topUpAutoplay() {
+        guard autoplay, queue.repeatMode != .all, queue.current != nil,
+              queue.upNext.isEmpty, queue.upcomingContext.count < 3 else { return }
+        let taken = Set(queue.upcomingContext + [queue.current].compactMap { $0 })
+        let pool = library.index.tracks.map(\.id).filter { !taken.contains($0) && !library.unplayable.contains($0) }
+        queue.appendToContext(Array(pool.shuffled().prefix(10)))
     }
 
     private func url(for id: SongID) -> URL? {
