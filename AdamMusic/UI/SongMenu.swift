@@ -22,43 +22,55 @@ struct SongMenuButton: View {
     }
 }
 
+/// Only as tall as its entries: the sheet measures its content and stops there, nothing empty below.
 struct SongMenuSheet: View {
     let track: Track
     @Environment(PlayerController.self) private var player
     @Environment(LibraryController.self) private var library
     @Environment(Router.self) private var router
+    @State private var height: CGFloat = 420
 
     var body: some View {
         NavigationStack {
-            List {
-                header
-                NavigationLink { PlaylistPicker(track: track) { router.menuTrack = nil } } label: {
-                    item("Zu Playlist hinzufügen", "plus.circle")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    Divider().padding(.bottom, 4)
+                    NavigationLink { PlaylistPicker(songs: [track.id]) { router.menuTrack = nil } } label: {
+                        item("Zu Playlist hinzufügen", "plus.circle", chevron: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("menu.addToPlaylist")
+                    action("Zur Warteschlange hinzufügen", "text.line.last.and.arrowtriangle.forward", id: "menu.enqueue") {
+                        player.enqueue(track.id)
+                    }
+                    action("Zur Warteschlange", "list.bullet", id: "menu.showQueue", navigates: true) { router.openQueue() }
+                    let favorite = library.isFavorite(track.id)
+                    action(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen",
+                           favorite ? "star.slash" : "star", id: "menu.favorite") {
+                        library.toggleFavorite(track.id)
+                    }
+                    action("Zum Album", "square.stack", id: "menu.album", navigates: true) { router.open(.album(track.albumKey)) }
+                    action("Zum Künstler", "music.mic", id: "menu.artist", navigates: true) {
+                        router.open(.artist(Normalizer.norm(track.primaryArtist)))
+                    }
+                    NavigationLink { SleepTimerPicker { router.menuTrack = nil } } label: {
+                        item("Sleeptimer", "timer", detail: player.sleepTimer.isActive ? "aktiv" : nil, chevron: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("menu.sleepTimer")
+                    .accessibilityValue(player.sleepTimer.isActive ? "aktiv" : "aus")
                 }
-                .accessibilityIdentifier("menu.addToPlaylist")
-                action("Zur Warteschlange hinzufügen", "text.line.last.and.arrowtriangle.forward", id: "menu.enqueue") {
-                    player.enqueue(track.id)
-                }
-                action("Zur Warteschlange", "list.bullet", id: "menu.showQueue", navigates: true) { router.openQueue() }
-                let favorite = library.isFavorite(track.id)
-                action(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen",
-                       favorite ? "star.slash" : "star", id: "menu.favorite") {
-                    library.toggleFavorite(track.id)
-                }
-                action("Zum Album", "square.stack", id: "menu.album", navigates: true) { router.open(.album(track.albumKey)) }
-                action("Zum Künstler", "music.mic", id: "menu.artist", navigates: true) {
-                    router.open(.artist(Normalizer.norm(track.primaryArtist)))
-                }
-                NavigationLink { SleepTimerPicker { router.menuTrack = nil } } label: {
-                    item("Sleeptimer", "timer", detail: player.sleepTimer.isActive ? "aktiv" : nil)
-                }
-                .accessibilityIdentifier("menu.sleepTimer")
-                .accessibilityValue(player.sleepTimer.isActive ? "aktiv" : "aus")
+                .padding(.horizontal, 20)
+                .padding(.top, 22)
+                .padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .listStyle(.plain)
-            .navigationBarTitleDisplayMode(.inline)
+            .scrollBounceBehavior(.basedOnSize)
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .presentationDetents([.large])
+        // + room for the home indicator, which the sheet keeps free at the bottom.
+        .presentationDetents([.height(height + 34)])
         .presentationDragIndicator(.visible)
     }
 
@@ -70,20 +82,19 @@ struct SongMenuSheet: View {
                 Text("\(track.artist) • \(track.album)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.vertical, 6)
-        .listRowSeparator(.visible, edges: .bottom)
+        .padding(.bottom, 12)
     }
 
-    private func item(_ title: String, _ icon: String, detail: String? = nil) -> some View {
+    private func item(_ title: String, _ icon: String, detail: String? = nil, chevron: Bool = false) -> some View {
         HStack(spacing: 18) {
             Image(systemName: icon).font(.title3).frame(width: 28)
             Text(title).font(.body.weight(.semibold))
-            if let detail {
-                Spacer()
-                Text(detail).foregroundStyle(.secondary)
-            }
+            Spacer(minLength: 0)
+            if let detail { Text(detail).foregroundStyle(.secondary) }
+            if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
     /// `navigates`: wait for the sheet to close, a second presentation at the same moment would be dropped.
@@ -103,13 +114,13 @@ struct SongMenuSheet: View {
             item(title, icon).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowSeparator(.hidden)
         .accessibilityIdentifier(id)
     }
 }
 
-private struct PlaylistPicker: View {
-    let track: Track
+/// Adds one or several songs to an own playlist (new or existing).
+struct PlaylistPicker: View {
+    let songs: [SongID]
     let close: () -> Void
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
@@ -139,8 +150,8 @@ private struct PlaylistPicker: View {
     }
 
     private func add(to id: UUID, name: String) {
-        library.add(track.id, to: id)
-        player.toast = "Zu „\(name)“ hinzugefügt"
+        songs.forEach { library.add($0, to: id) }
+        player.toast = songs.count == 1 ? "Zu „\(name)“ hinzugefügt" : "\(songs.count) Songs zu „\(name)“ hinzugefügt"
         close()
     }
 }

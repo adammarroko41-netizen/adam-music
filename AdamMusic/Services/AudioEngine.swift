@@ -13,6 +13,10 @@ final class AudioEngine {
     var onCrossfade: (@MainActor (URL) -> Void)?
     /// 0 = off: songs follow each other without fading.
     var crossfadeDuration: Double = 0
+    /// Overall loudness 0…1; the sleep timer lowers it during the last seconds.
+    var masterVolume: Float = 1 {
+        didSet { if fadeTimer == nil { player.volume = masterVolume } }
+    }
 
     private let players = [AVPlayer(), AVPlayer()]
     private var active = 0
@@ -139,8 +143,8 @@ final class AudioEngine {
     private func stepFade() {
         fadeStep += 1
         let level = Float(fadeStep) / Float(Self.fadeSteps)
-        player.volume = level
-        fadingOut?.volume = 1 - level
+        player.volume = level * masterVolume
+        fadingOut?.volume = (1 - level) * masterVolume
         if fadeStep >= Self.fadeSteps { finishFade() }
     }
 
@@ -154,7 +158,7 @@ final class AudioEngine {
             old.volume = 1
             fadingOut = nil
         }
-        player.volume = 1
+        player.volume = masterVolume
     }
 
     private func handleInterruption(_ note: Notification) {

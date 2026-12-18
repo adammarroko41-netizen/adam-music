@@ -50,12 +50,17 @@ enum MetadataReader {
 }
 
 extension MetadataReader {
-    /// Read on demand when a song starts, never stored in the index.
-    static func lyrics(url: URL) async -> String? {
+    /// Read on demand when a song starts, never stored in the index. Synced lyrics win over plain text;
+    /// a „Song.lrc“ next to „Song.flac“ counts as well.
+    static func lyrics(url: URL) async -> [LyricLine]? {
+        var embedded: String?
         if url.pathExtension.lowercased() == "flac", let tags = FLACMetadataParser.read(url: url) {
-            return Lyrics.clean(tags.first("LYRICS") ?? tags.first("UNSYNCEDLYRICS"))
+            embedded = ["LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"].lazy.compactMap { tags.first($0) }.first
+        } else {
+            embedded = (try? await AVURLAsset(url: url).load(.lyrics)) ?? nil
         }
-        let lyrics = try? await AVURLAsset(url: url).load(.lyrics)
-        return Lyrics.clean(lyrics ?? nil)
+        let sidecar = try? String(contentsOf: url.deletingPathExtension().appendingPathExtension("lrc"), encoding: .utf8)
+        let candidates = [embedded, sidecar].compactMap { Lyrics.parse($0) }
+        return candidates.first(where: Lyrics.isSynced) ?? candidates.first
     }
 }

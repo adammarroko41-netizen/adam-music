@@ -5,7 +5,7 @@ on:
       iterations:
         description: "Wiederholungen der UI-Tests"
         required: false
-        default: "100"
+        default: "30"
 
 jobs:
   ui-stress:

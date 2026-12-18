@@ -1,6 +1,15 @@
 import Foundation
 
-enum RootKind: String, Codable, Hashable { case spotiflac, local }
+/// Which folder a file lives in: the SpotiFLAC folder, the app's own folder or one of the extra music folders.
+/// Stored as a plain string, so existing caches ("spotiflac", "local") keep working.
+struct RootKind: RawRepresentable, Codable, Hashable, Sendable {
+    let rawValue: String
+    init(rawValue: String) { self.rawValue = rawValue }
+
+    static let spotiflac = RootKind(rawValue: "spotiflac")
+    static let local = RootKind(rawValue: "local")
+    static func extra(_ id: UUID) -> RootKind { RootKind(rawValue: "extra:" + id.uuidString) }
+}
 
 /// Tags as read from a file; any field may be missing.
 struct ScannedMetadata: Equatable {

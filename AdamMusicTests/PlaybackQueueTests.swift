@@ -127,13 +127,13 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertEqual(q.advance(auto: false), c)
     }
 
-    func testNewContextForgetsSongsSkippedBack() {
+    func testSkippedBackSongShowsAgainAsPriorityOne() {
         var q = queue([a, b, c])
-        q.enqueue(x)
+        q.enqueue(x); q.enqueue(y); q.enqueue(z)
         q.advance(auto: false)         // x
-        q.back(elapsed: 0)             // a
-        q.play(context: [d], startAt: 0)
-        XCTAssertNil(q.advance(auto: false))
+        q.advance(auto: false)         // y
+        q.back(elapsed: 0)             // x
+        XCTAssertEqual(q.upNext, [y, z])
     }
 
     func testShuffleOnlyShufflesRemainingContextAndKeepsUpNext() {

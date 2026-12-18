@@ -9,6 +9,7 @@ struct PlaybackQueue {
     struct HistoryEntry: Equatable {
         let id: SongID
         let contextIndex: Int?
+        var fromUpNext = false
     }
 
     private(set) var context: [SongID] = []
@@ -17,6 +18,8 @@ struct PlaybackQueue {
     private(set) var upNext: [SongID] = []
     private(set) var current: SongID?
     private(set) var history: [HistoryEntry] = []
+    /// The current song came from „Als Nächstes“; „Zurück“ puts it back at the front, so P1 → Weiter → P2 again.
+    private(set) var currentFromUpNext = false
     private(set) var isShuffled = false
     var repeatMode: RepeatMode = .off
     /// Injected so tests are deterministic.
@@ -35,6 +38,7 @@ struct PlaybackQueue {
         contextIndex = index
         if isShuffled { shuffleAfter(index) }
         current = context[index]
+        currentFromUpNext = false
     }
 
     /// Always appends; an empty list makes the song priority 1 = next.
@@ -50,8 +54,10 @@ struct PlaybackQueue {
         pushHistory()
         if !upNext.isEmpty {
             current = upNext.removeFirst()
+            currentFromUpNext = true
             return current
         }
+        currentFromUpNext = false
         let next = (contextIndex ?? -1) + 1
         if next < context.count {
             contextIndex = next
@@ -81,12 +87,15 @@ struct PlaybackQueue {
     mutating func stop() {
         current = nil
         contextIndex = nil
+        currentFromUpNext = false
     }
 
     mutating func back(elapsed: TimeInterval) -> BackResult {
         guard elapsed <= 3, let previous = history.popLast() else { return .restart }
+        if currentFromUpNext, let current { upNext.insert(current, at: 0) }
         current = previous.id
         contextIndex = previous.contextIndex
+        currentFromUpNext = previous.fromUpNext
         return .previous(previous.id)
     }
 
@@ -129,7 +138,7 @@ struct PlaybackQueue {
     }
 
     private mutating func pushHistory() {
-        if let current { history.append(HistoryEntry(id: current, contextIndex: contextIndex)) }
+        if let current { history.append(HistoryEntry(id: current, contextIndex: contextIndex, fromUpNext: currentFromUpNext)) }
     }
 
     private mutating func shuffleAfter(_ i: Int) {

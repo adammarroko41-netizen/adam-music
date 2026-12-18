@@ -1,4 +1,5 @@
 import AVKit
+import LNPopupUI
 import MediaPlayer
 import SwiftUI
 
@@ -6,30 +7,36 @@ struct PlayerView: View {
     @Environment(PlayerController.self) private var player
     @Environment(LibraryController.self) private var library
     @Environment(Router.self) private var router
-    @Environment(\.dismiss) private var dismiss
-    @State private var dragOffset: CGFloat = 0
-    @State private var lyrics: String?
+    @State private var lyrics: [LyricLine]?
 
     var body: some View {
         let track = player.currentTrack
-        VStack(spacing: 18) {
+        // Bars take the cover's colour: white cover → white, purple cover → purple.
+        let tint = ArtworkColor.color(for: track?.albumKey).map(Color.init) ?? .white
+        VStack(spacing: 0) {
             header
             panel(track)
-            titleRow(track)
-            ScrubberView()
-            transport
-            VolumeBar()
-            bottomBar
+            VStack(spacing: 22) {
+                titleRow(track)
+                ScrubberView(tint: tint)
+                transport
+                VolumeBar(tint: tint)
+                bottomBar
+            }
+            .padding(.bottom, 30)
         }
         .padding(.horizontal, 28)
-        .padding(.bottom, 8)
         .foregroundStyle(.white)
         .background { background(track) }
-        .offset(y: dragOffset)
+        .overlay(alignment: .top) { ToastView().padding(.top, 30) }
+        .animation(.spring, value: player.toast)
+        // Swiping down closes the player (LNPopupUI); VoiceOver users use the escape gesture.
+        .accessibilityAction(.escape) { router.showPlayer = false }
         .environment(\.colorScheme, .dark)
         .songMenuSheet(active: true)
+        .popupItem { nowPlayingItem(track) }
         .onChange(of: player.queue.current) { _, current in
-            if current == nil { dismiss() }
+            if current == nil { router.showPlayer = false }
         }
         .task(id: player.queue.current) {
             lyrics = nil
@@ -39,50 +46,46 @@ struct PlayerView: View {
         }
     }
 
-    private var dismissDrag: some Gesture {
-        DragGesture()
-            .onChanged { dragOffset = max(0, $0.translation.height) }
-            .onEnded { value in
-                if value.translation.height > 140 { dismiss() } else { withAnimation(.spring) { dragOffset = 0 } }
+    /// Mini player: title, cover and big play/next buttons (large touch targets, e.g. in the car).
+    private func nowPlayingItem(_ track: Track?) -> PopupItem<String> {
+        let cover = track.flatMap { ArtworkCache.image(for: $0.albumKey) }.map { Image(uiImage: $0) }
+            ?? Image(systemName: "music.note")
+        return PopupItem(id: track?.id.rawValue ?? "", title: track?.title ?? "", subtitle: track?.artist ?? "",
+                         image: cover) {
+            ToolbarItemGroup(placement: .popupBar) {
+                Button { player.togglePlayPause() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                }
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Wiedergabe")
+                Button { player.next() } label: { Image(systemName: "forward.fill") }
+                    .accessibilityLabel("Nächster Titel")
             }
+        }
     }
 
+    /// Room for the popup's grabber; the sleep timer shows on the right while it runs.
     private var header: some View {
         HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Player schließen")
-            .accessibilityIdentifier("closePlayer")
             Spacer()
-            Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 5)
-            Spacer()
-            Group {
-                if player.sleepTimer.isActive {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Label(formatTime(player.sleepTimer.remaining(at: context.date) ?? 0), systemImage: "moon.zzz.fill")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Sleep-Timer aktiv")
-                    .accessibilityIdentifier("sleepTimerIndicator")
-                } else {
-                    Color.clear
+            if player.sleepTimer.isActive {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Label(formatTime(player.sleepTimer.remaining(at: context.date) ?? 0), systemImage: "moon.zzz.fill")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.7))
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Sleep-Timer aktiv")
+                .accessibilityIdentifier("sleepTimerIndicator")
             }
-            .frame(width: 70, height: 44, alignment: .trailing)
         }
-        .contentShape(Rectangle())
-        .gesture(dismissDrag)
+        .frame(height: 34)
     }
 
     @ViewBuilder
     private func panel(_ track: Track?) -> some View {
         switch router.playerPanel {
-        case .queue: QueueView()
-        case .lyrics: LyricsPanel(text: lyrics ?? "")
+        case .queue: QueueView().padding(.top, 8).padding(.bottom, 16)
+        case .lyrics: LyricsPanel(lines: lyrics ?? []).padding(.bottom, 12)
         case .artwork: artwork(track)
         }
     }
@@ -90,16 +93,16 @@ struct PlayerView: View {
     private func artwork(_ track: Track?) -> some View {
         ArtworkView(albumKey: track?.albumKey, cornerRadius: 12)
             .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
-            .scaleEffect(player.isPlaying ? 1 : 0.8)
+            .scaleEffect(player.isPlaying ? 1 : 0.82)
             .animation(.spring(response: 0.45, dampingFraction: 0.7), value: player.isPlaying)
-            .frame(maxHeight: .infinity)
-            .gesture(dismissDrag)
+            .padding(.top, 14)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func titleRow(_ track: Track?) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(track?.title ?? "").font(.title3.bold()).lineLimit(1)
+                Text(track?.title ?? "").font(.title2.bold()).lineLimit(1)
                 Text(track?.artist ?? "").font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
             }
             Spacer()
@@ -122,20 +125,24 @@ struct PlayerView: View {
     private var transport: some View {
         HStack {
             Spacer()
-            Button { player.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 32)) }
-                .accessibilityLabel("Zurück")
+            Button { player.previous() } label: {
+                Image(systemName: "backward.fill").font(.system(size: 40)).frame(width: 64, height: 64)
+            }
+            .accessibilityLabel("Zurück")
             Spacer()
             Button { player.togglePlayPause() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 50))
-                    .frame(width: 70, height: 70)
+                    .font(.system(size: 62))
+                    .frame(width: 84, height: 84)
                     .contentTransition(.symbolEffect(.replace))
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Wiedergabe")
             .accessibilityIdentifier("playPause")
             Spacer()
-            Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 32)) }
-                .accessibilityLabel("Weiter")
+            Button { player.next() } label: {
+                Image(systemName: "forward.fill").font(.system(size: 40)).frame(width: 64, height: 64)
+            }
+            .accessibilityLabel("Weiter")
             Spacer()
         }
     }
@@ -146,11 +153,36 @@ struct PlayerView: View {
                 .disabled(lyrics == nil)
                 .opacity(lyrics == nil ? 0.35 : 1)
             Spacer()
+            sleepMenu
+            Spacer()
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
             Spacer()
             panelButton(.queue, icon: "list.bullet", onIcon: "list.bullet", label: "Warteschlange", id: "queueButton")
         }
         .padding(.horizontal, 20)
+    }
+
+    /// Moon: sleep timer right in the player (15/30/45/60 min or off).
+    private var sleepMenu: some View {
+        Menu {
+            ForEach(SleepTimer.allowedMinutes, id: \.self) { minutes in
+                Button("\(minutes) Minuten") { player.startSleepTimer(minutes: minutes) }
+            }
+            if player.sleepTimer.isActive {
+                Button("Timer aus", role: .destructive) { player.cancelSleepTimer() }
+            }
+        } label: {
+            let on = player.sleepTimer.isActive
+            Image(systemName: on ? "moon.zzz.fill" : "moon.zzz")
+                .font(.title2)
+                .foregroundStyle(on ? .black : .white.opacity(0.8))
+                .frame(width: 40, height: 40)
+                .background(Color.white.opacity(on ? 0.9 : 0), in: Circle())
+                .frame(width: 48, height: 48)
+        }
+        .accessibilityLabel("Sleep-Timer")
+        .accessibilityValue(player.sleepTimer.isActive ? "an" : "aus")
+        .accessibilityIdentifier("sleepButton")
     }
 
     private func panelButton(_ panel: Router.PlayerPanel, icon: String, onIcon: String, label: String, id: String) -> some View {
@@ -159,11 +191,11 @@ struct PlayerView: View {
             withAnimation(.spring) { router.playerPanel = on ? .artwork : panel }
         } label: {
             Image(systemName: on ? onIcon : icon)
-                .font(.title3)
+                .font(.title2)
                 .foregroundStyle(on ? .black : .white.opacity(0.8))
-                .frame(width: 36, height: 36)
+                .frame(width: 40, height: 40)
                 .background(Color.white.opacity(on ? 0.9 : 0), in: Circle())
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
         }
         .accessibilityLabel(label)
         .accessibilityValue(on ? "an" : "aus")
@@ -183,36 +215,54 @@ struct PlayerView: View {
     }
 }
 
+/// Synced lyrics like Apple Music: the sung line is bright, the rest dim, the view follows the song and a tap jumps there.
+/// Plain lyrics are shown as text. Only this view reads `elapsed`.
 private struct LyricsPanel: View {
-    let text: String
+    let lines: [LyricLine]
+    @Environment(PlayerController.self) private var player
 
     var body: some View {
-        ScrollView {
-            Text(text)
-                .font(.title2.bold())
-                .foregroundStyle(.white.opacity(0.85))
-                .lineSpacing(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
+        let synced = Lyrics.isSynced(lines)
+        let active = synced ? Lyrics.activeIndex(lines, at: player.elapsed) : nil
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: synced ? 24 : 10) {
+                    ForEach(lines.indices, id: \.self) { i in
+                        let line = lines[i]
+                        Text(line.text.isEmpty && synced ? "♪" : line.text)
+                            .font(synced ? .title.bold() : .title2.bold())
+                            .foregroundStyle(.white.opacity(!synced ? 0.85 : i == active ? 1 : 0.35))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if let time = line.time { player.seek(to: time) } }
+                            .animation(.easeInOut(duration: 0.3), value: active)
+                            .id(i)
+                    }
+                }
+                .padding(.vertical, 24)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: active) { _, index in
+                guard let index else { return }
+                withAnimation(.easeInOut(duration: 0.5)) { proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.25)) }
+            }
+            .onAppear {
+                if let active { proxy.scrollTo(active, anchor: UnitPoint(x: 0.5, y: 0.25)) }
+            }
         }
-        .scrollIndicators(.hidden)
         .frame(maxHeight: .infinity)
         .accessibilityIdentifier("lyricsText")
     }
 }
 
-extension Color {
-    /// Pink-red bars of the player (time and volume).
-    static let barFill = Color(red: 0.97, green: 0.62, blue: 0.70)
-    static let barTrack = Color(red: 0.97, green: 0.62, blue: 0.70).opacity(0.3)
-}
-
 /// Thin rounded bar with speaker icons, drives the system volume through a restyled MPVolumeView.
 struct VolumeBar: View {
+    var tint: Color = .white
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "speaker.fill").accessibilityHidden(true)
-            VolumeSlider().frame(height: 30)
+            VolumeSlider(tint: UIColor(tint)).frame(height: 30)
             Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
         }
         .font(.caption)
@@ -221,25 +271,31 @@ struct VolumeBar: View {
 }
 
 struct VolumeSlider: UIViewRepresentable {
+    let tint: UIColor
+
     func makeUIView(context: Context) -> MPVolumeView {
         let view = MPVolumeView(frame: .zero)
-        view.setMinimumVolumeSliderImage(Self.capsule(UIColor(Color.barFill)), for: .normal)
-        view.setMaximumVolumeSliderImage(Self.capsule(UIColor(Color.barTrack)), for: .normal)
         // Invisible but large thumb: the bar looks like Apple Music and stays easy to grab.
         view.setVolumeThumbImage(UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in }, for: .normal)
+        paint(view)
         return view
     }
 
-    private static func capsule(_ color: UIColor) -> UIImage {
-        let size = CGSize(width: 14, height: 7)
-        let image = UIGraphicsImageRenderer(size: size).image { _ in
-            color.setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3.5).fill()
-        }
-        return image.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: 3.5, bottom: 0, right: 3.5))
+    func updateUIView(_ view: MPVolumeView, context: Context) { paint(view) }
+
+    private func paint(_ view: MPVolumeView) {
+        view.setMinimumVolumeSliderImage(Self.capsule(tint), for: .normal)
+        view.setMaximumVolumeSliderImage(Self.capsule(tint.withAlphaComponent(0.3)), for: .normal)
     }
 
-    func updateUIView(_ view: MPVolumeView, context: Context) {}
+    private static func capsule(_ color: UIColor) -> UIImage {
+        let size = CGSize(width: 18, height: 9)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            color.setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 4.5).fill()
+        }
+        return image.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: 4.5, bottom: 0, right: 4.5))
+    }
 }
 
 struct AirPlayButton: UIViewRepresentable {
@@ -254,8 +310,9 @@ struct AirPlayButton: UIViewRepresentable {
 }
 
 /// Only this view reads `elapsed`, so the 0.5 s progress updates do not re-render the whole player.
-/// Thin bar without a knob like Apple Music; grows while dragging.
+/// Thin bar without a knob like Apple Music; grows while dragging. Colour comes from the cover.
 struct ScrubberView: View {
+    var tint: Color = .white
     @Environment(PlayerController.self) private var player
     @State private var scrub: Double?
 
@@ -265,10 +322,10 @@ struct ScrubberView: View {
         VStack(spacing: 4) {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Color.barTrack
-                    Color.barFill.frame(width: geo.size.width * CGFloat(position / total))
+                    tint.opacity(0.3)
+                    tint.frame(width: geo.size.width * CGFloat(position / total))
                 }
-                .frame(height: scrub == nil ? 7 : 12)
+                .frame(height: scrub == nil ? 9 : 14)
                 .clipShape(Capsule())
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -281,7 +338,7 @@ struct ScrubberView: View {
                         scrub = nil
                     })
             }
-            .frame(height: 22)
+            .frame(height: 24)
             .animation(.easeOut(duration: 0.15), value: scrub == nil)
             .accessibilityElement()
             .accessibilityLabel("Position")

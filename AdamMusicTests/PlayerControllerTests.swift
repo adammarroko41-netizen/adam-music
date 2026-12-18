@@ -28,9 +28,9 @@ final class PlayerControllerTests: XCTestCase {
     func testSwipeQueueOrderAndToasts() {
         player.play(ids: ids, startAt: 0, contextName: "Songs")
         player.enqueue(ids[3])
-        XCTAssertEqual(player.toast, "Als Nächstes · Priorität 1")
+        XCTAssertEqual(player.toast, "Zur Warteschlange hinzugefügt – Platz 1")
         player.enqueue(ids[2])
-        XCTAssertEqual(player.toast, "Als Nächstes · Priorität 2")
+        XCTAssertEqual(player.toast, "Zur Warteschlange hinzugefügt – Platz 2")
         XCTAssertEqual(player.enqueueCount, 2)
         XCTAssertEqual(player.queue.upNext, [ids[3], ids[2]])
         player.next()
@@ -63,6 +63,23 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertFalse(player.isPlaying)
         XCTAssertFalse(player.sleepTimer.isActive)
         XCTAssertEqual(player.toast, "Sleep-Timer abgelaufen")
+    }
+
+    func testSleepTimerFadesOutDuringLastSeconds() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        player.now = { t0 }
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.startSleepTimer(minutes: 15)
+        player.now = { t0.addingTimeInterval(15 * 60 - 60) }
+        player.tick(1)
+        XCTAssertEqual(player.volume, 1)
+        player.now = { t0.addingTimeInterval(15 * 60 - 4) }
+        player.tick(2)
+        XCTAssertEqual(player.volume, 0.5, accuracy: 0.01)
+        player.now = { t0.addingTimeInterval(15 * 60) }
+        player.tick(3)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.volume, 1)
     }
 
     func testInvalidSleepDurationIsIgnored() {
@@ -193,5 +210,25 @@ final class PlayerControllerTests: XCTestCase {
         player.crossfadeStarted(to: staleURL)
         XCTAssertEqual(player.queue.current, ids[1])
         XCTAssertTrue(player.isPlaying)
+    }
+
+    func testCrossfadeLengthIsClampedAndPersists() {
+        let defaults = freshDefaults()
+        player = PlayerController(library: library, defaults: defaults)
+        XCTAssertEqual(player.crossfadeSeconds, 6)
+        player.setCrossfadeSeconds(30)
+        XCTAssertEqual(player.crossfadeSeconds, 12)
+        player.setCrossfadeSeconds(0.2)
+        XCTAssertEqual(player.crossfadeSeconds, 1)
+        player.setCrossfadeSeconds(8.4)
+        XCTAssertEqual(PlayerController(library: library, defaults: defaults).crossfadeSeconds, 8)
+    }
+
+    func testPlayingRemembersWhatWasPlayedNewestFirst() {
+        player.play(ids: ids, startAt: 1, contextName: "Songs")
+        let album = RecentItem.album(library.track(for: ids[1])!.albumKey)
+        player.play(ids: ids, startAt: 0, contextName: "Mix", source: .playlist("own:1"))
+        player.play(ids: ids, startAt: 2, contextName: "Songs")
+        XCTAssertEqual(library.userData.recentlyPlayed, [album, .playlist("own:1")])
     }
 }

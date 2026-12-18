@@ -19,11 +19,11 @@ final class QueueSwipeUITests: XCTestCase {
         let first = app.buttons["song.Test Song 1"]
         require(first.waitForExistence(timeout: 10), "Song 1 fehlt")
         first.tap()
-        let mini = app.descendants(matching: .any)["miniPlayer"].firstMatch
+        let mini = app.descendants(matching: .any)["PopupBarView"].firstMatch
         require(mini.waitForExistence(timeout: 10), "Mini-Player erscheint nicht")
         // Paused, so a slow CI machine can never let song 1 end and pull song 2 out of the queue.
-        tapWhenReady(mini.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
-        require(mini.buttons["Wiedergabe"].waitForExistence(timeout: 5), "Wiedergabe pausiert nicht")
+        tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
+        require(app.buttons["Wiedergabe"].waitForExistence(timeout: 5), "Wiedergabe pausiert nicht")
 
         enqueue("Test Song 2")
         enqueue("Test Song 3")
@@ -35,7 +35,7 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(menuEnqueue, "Menüpunkt Zur Warteschlange hinzufügen fehlt")
         // The toast is too short-lived to assert reliably after a sheet; upnext-3 below proves the order.
 
-        mini.tap()
+        tapWhenReady(mini, "Mini-Player nicht antippbar")
         let queueButton = app.buttons["queueButton"]
         require(queueButton.waitForExistence(timeout: 10), "Warteschlangen-Knopf fehlt")
         queueButton.tap()
@@ -58,18 +58,23 @@ final class QueueSwipeUITests: XCTestCase {
             waitFor(toggle, value: "aus")
         }
 
-        // Sleep timer via the player's „•••“ menu.
-        XCTAssertFalse(app.descendants(matching: .any)["sleepTimerIndicator"].exists)
-        let playerMore = app.buttons["moreButton"]
-        tapWhenReady(playerMore, "•••-Knopf im Player fehlt")
-        let sleep = app.buttons["menu.sleepTimer"]
-        tapWhenReady(sleep, "Menüpunkt Sleeptimer fehlt")
-        let fifteen = app.buttons["15 Minuten"]
-        tapWhenReady(fifteen, "Menüpunkt 15 Minuten fehlt")
-        require(app.descendants(matching: .any)["sleepTimerIndicator"].waitForExistence(timeout: 5),
-                "Sleep-Timer-Anzeige erscheint nicht")
+        // Sleep timer with the moon right in the player …
+        let indicator = app.descendants(matching: .any)["sleepTimerIndicator"]
+        XCTAssertFalse(indicator.exists)
+        tapWhenReady(app.buttons["sleepButton"], "Mond-Knopf im Player fehlt")
+        tapWhenReady(app.buttons["15 Minuten"], "Menüpunkt 15 Minuten fehlt")
+        require(indicator.waitForExistence(timeout: 5), "Sleep-Timer-Anzeige erscheint nicht")
 
-        app.buttons["closePlayer"].tap()
+        // … and off again through the „•••“ menu.
+        tapWhenReady(app.buttons["moreButton"], "•••-Knopf im Player fehlt")
+        tapWhenReady(app.buttons["menu.sleepTimer"], "Menüpunkt Sleeptimer fehlt")
+        tapWhenReady(app.buttons["Timer aus"], "Menüpunkt Timer aus fehlt")
+        require(waitUntilGone(indicator), "Sleep-Timer läuft nach „Timer aus“ weiter")
+
+        // Swipe down from the top closes the player (no arrow any more).
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+        top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        require(waitUntilGone(queueButton), "Player schließt beim Herunterwischen nicht")
         require(mini.waitForExistence(timeout: 10), "Mini-Player nach Schließen fehlt")
     }
 
@@ -94,6 +99,57 @@ final class QueueSwipeUITests: XCTestCase {
             }
         }
         require(false, "Kein Toast nach Wischen auf \(title)")
+    }
+
+    /// Several songs at once into a new playlist, then settings and „Zuletzt gespielt“.
+    func testMultiSelectIntoPlaylistSettingsAndRecentlyPlayed() {
+        app = XCUIApplication()
+        app.launchArguments = ["-uitest-library"]
+        app.launch()
+
+        let songs = app.buttons["Songs"]
+        require(songs.waitForExistence(timeout: 20), "Songs-Eintrag fehlt")
+        songs.tap()
+        tapWhenReady(app.buttons["selectButton"], "Auswählen-Knopf fehlt")
+        tapWhenReady(app.staticTexts["Test Song 1"], "Song 1 in der Auswahl fehlt")
+        tapWhenReady(app.staticTexts["Test Song 3"], "Song 3 in der Auswahl fehlt")
+        let add = app.buttons["addSelectionToPlaylist"]
+        require(add.waitForExistence(timeout: 5), "Hinzufügen-Knopf fehlt")
+        XCTAssertTrue(add.label.contains("2"), "Auswahl zählt nicht 2 Songs: \(add.label)")
+        tapWhenReady(add, "Hinzufügen-Knopf nicht antippbar")
+        tapWhenReady(app.buttons["Neue Playlist"], "Neue Playlist fehlt")
+        let name = app.alerts.textFields.firstMatch
+        require(name.waitForExistence(timeout: 5), "Namensfeld fehlt")
+        name.typeText("Mix")
+        tapWhenReady(app.alerts.buttons["Erstellen"], "Erstellen fehlt")
+
+        // Play one song so „Zuletzt gespielt“ has something to show.
+        tapWhenReady(app.buttons["song.Test Song 2"], "Song 2 fehlt nach der Auswahl")
+        tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
+        tapWhenReady(app.navigationBars.buttons["Bibliothek"], "Zurück zur Bibliothek fehlt")
+        require(app.buttons["recent.Unbekanntes Album"].waitForExistence(timeout: 10), "Zuletzt gespielt fehlt")
+
+        tapWhenReady(app.buttons["Playlists"], "Playlists fehlt")
+        let mix = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Mix")).firstMatch
+        require(mix.waitForExistence(timeout: 5), "Playlist Mix fehlt")
+        XCTAssertTrue(app.staticTexts["2 Songs"].exists, "Playlist Mix hat nicht 2 Songs")
+
+        // Settings: folders, crossfade 1–12 s.
+        app.tabBars.buttons["Einstellungen"].tap()
+        require(app.buttons["settings.addFolder"].waitForExistence(timeout: 5), "Ordner hinzufügen fehlt")
+        let crossfade = app.switches["settings.crossfade"]
+        require(crossfade.waitForExistence(timeout: 5), "Überblenden-Schalter fehlt")
+        // The switch itself sits at the right edge of the row.
+        crossfade.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let seconds = app.sliders["settings.crossfadeSeconds"]
+        require(seconds.waitForExistence(timeout: 5), "Regler für die Überblend-Dauer fehlt")
+        seconds.adjust(toNormalizedSliderPosition: 1)
+        require(app.staticTexts["Dauer: 12 Sekunden"].waitForExistence(timeout: 5), "Dauer zeigt nicht 12 Sekunden")
+    }
+
+    private func waitUntilGone(_ element: XCUIElement) -> Bool {
+        let gone = NSPredicate(format: "exists == false OR hittable == false")
+        return XCTWaiter.wait(for: [expectation(for: gone, evaluatedWith: element)], timeout: 10) == .completed
     }
 
     /// Sheets slide in; a tap during the animation lands beside the target, so wait until it is hittable.

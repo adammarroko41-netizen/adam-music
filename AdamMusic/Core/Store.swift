@@ -6,6 +6,20 @@ struct OwnPlaylist: Codable, Hashable, Identifiable {
     var songs: [SongID] = []
 }
 
+/// An extra music folder from the settings (besides the SpotiFLAC folder).
+struct MusicFolder: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var bookmark: Data
+    var kind: RootKind { .extra(id) }
+}
+
+/// Something the start screen shows under „Zuletzt gespielt“.
+enum RecentItem: Codable, Hashable {
+    case album(String)
+    case playlist(String)
+}
+
 struct UserData: Codable, Equatable {
     var version = 1
     var favorites: [SongID: Date] = [:]
@@ -13,6 +27,9 @@ struct UserData: Codable, Equatable {
     var importedPlaylists: [ImportedPlaylist] = []
     var hiddenFolders: Set<String> = []
     var folderBookmark: Data?
+    var extraFolders: [MusicFolder] = []
+    /// Newest first.
+    var recentlyPlayed: [RecentItem] = []
 }
 
 extension UserData {
@@ -26,6 +43,8 @@ extension UserData {
         importedPlaylists = try c.decodeIfPresent([ImportedPlaylist].self, forKey: .importedPlaylists) ?? []
         hiddenFolders = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenFolders) ?? []
         folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
+        extraFolders = try c.decodeIfPresent([MusicFolder].self, forKey: .extraFolders) ?? []
+        recentlyPlayed = try c.decodeIfPresent([RecentItem].self, forKey: .recentlyPlayed) ?? []
     }
 }
 

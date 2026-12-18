@@ -46,3 +46,36 @@ enum ArtworkCache {
         return String(hash, radix: 16)
     }
 }
+
+/// Colour of the player bars: the cover's average colour, lifted so it stays visible on the dark player.
+/// White cover → white bars, purple cover → purple bars.
+enum ArtworkColor {
+    private static let memory = NSCache<NSString, UIColor>()
+
+    static func color(for albumKey: String?) -> UIColor? {
+        guard let albumKey else { return nil }
+        if let cached = memory.object(forKey: albumKey as NSString) { return cached }
+        guard let image = ArtworkCache.image(for: albumKey), let average = average(of: image) else { return nil }
+        let color = accent(average)
+        memory.setObject(color, forKey: albumKey as NSString)
+        return color
+    }
+
+    static func accent(_ color: UIColor) -> UIColor {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return UIColor(hue: h, saturation: min(s, 0.8), brightness: max(b, 0.85), alpha: 1)
+    }
+
+    /// Draws the image into one pixel; the GPU-free way to average all its colours.
+    static func average(of image: UIImage) -> UIColor? {
+        guard let cg = image.cgImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+    }
+}

@@ -13,6 +13,8 @@ final class LibraryController {
     private(set) var unplayable: Set<SongID> = []
     private(set) var spotiflacRoot: URL?
     private(set) var folderAccessLost = false
+    /// Extra music folders that resolved at launch.
+    private(set) var extraRoots: [UUID: URL] = [:]
     var message: String?
 
     @ObservationIgnored let store: Store
@@ -38,6 +40,14 @@ final class LibraryController {
                 folderAccessLost = true
             }
         }
+        for folder in userData.extraFolders {
+            guard let resolved = FolderAccess.resolve(bookmark: folder.bookmark) else { continue }
+            extraRoots[folder.id] = resolved.url
+            if let fresh = resolved.refreshed, let i = userData.extraFolders.firstIndex(where: { $0.id == folder.id }) {
+                userData.extraFolders[i].bookmark = fresh
+                persist()
+            }
+        }
         rebuild()
     }
 
@@ -50,7 +60,7 @@ final class LibraryController {
     func track(for id: SongID) -> Track? { index.byID[id] }
 
     func url(for track: Track) -> URL? {
-        let base = track.root == .local ? localRoot : spotiflacRoot
+        let base = track.root == .local ? localRoot : track.root == .spotiflac ? spotiflacRoot : extraRoot(track.root)
         guard let url = base?.appendingPathComponent(track.relativePath),
               FileManager.default.fileExists(atPath: url.path) else { return nil }
         return url
@@ -63,15 +73,23 @@ final class LibraryController {
             spotiflacRoot = nil
             folderAccessLost = true
         }
+        for folder in userData.extraFolders {
+            if let url = extraRoots[folder.id], (try? url.checkResourceIsReachable()) != true { extraRoots[folder.id] = nil }
+        }
         var roots = [ScanRoot(url: localRoot, kind: .local)]
         if let spotiflacRoot { roots.append(ScanRoot(url: spotiflacRoot, kind: .spotiflac)) }
+        for folder in userData.extraFolders {
+            if let url = extraRoots[folder.id] { roots.append(ScanRoot(url: url, kind: folder.kind)) }
+        }
         let scanRoots = roots
         let cache = files
         let scanned = await Task.detached(priority: .userInitiated) {
             await FolderAccess.scan(roots: scanRoots, cache: cache)
         }.value
         // Folder unreachable: keep showing what we knew instead of an empty library.
-        let kept = spotiflacRoot == nil ? cache.filter { $0.root == .spotiflac } : []
+        let scannedKinds = Set(scanRoots.map(\.kind))
+        let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
+        let kept = cache.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
         let updated = scanned + kept
         if updated != files {
             files = updated
@@ -94,6 +112,70 @@ final class LibraryController {
         folderAccessLost = false
         persist()
         await rescan()
+    }
+
+    /// Extra folder with more music (not from SpotiFLAC). Its songs join the library; it makes no playlists.
+    func addFolder(_ url: URL) async {
+        _ = url.startAccessingSecurityScopedResource()
+        func key(_ u: URL?) -> String? { u?.resolvingSymlinksInPath().standardizedFileURL.path }
+        let existing = [spotiflacRoot] + userData.extraFolders.map { extraRoots[$0.id] }
+        guard !existing.contains(where: { key($0) == key(url) }) else {
+            message = "Dieser Ordner ist schon eingetragen."
+            return
+        }
+        let bookmark: Data
+        do { bookmark = try FolderAccess.makeBookmark(for: url) } catch {
+            message = "Der Ordner konnte nicht gespeichert werden."
+            return
+        }
+        let folder = MusicFolder(name: url.lastPathComponent, bookmark: bookmark)
+        userData.extraFolders.append(folder)
+        extraRoots[folder.id] = url
+        persist()
+        await rescan()
+    }
+
+    /// Single files from the Files app are copied into the app's own folder, so they stay playable without a bookmark.
+    func importFiles(_ urls: [URL]) async {
+        var copied = 0
+        for url in urls where FolderAccess.audioExtensions.contains(url.pathExtension.lowercased()) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let base = url.deletingPathExtension().lastPathComponent
+            var target = localRoot.appendingPathComponent(url.lastPathComponent)
+            var n = 2
+            while FileManager.default.fileExists(atPath: target.path) {
+                target = localRoot.appendingPathComponent("\(base) \(n).\(url.pathExtension)")
+                n += 1
+            }
+            do {
+                try FileManager.default.createDirectory(at: localRoot, withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: url, to: target)
+                copied += 1
+            } catch { continue }
+        }
+        message = copied == urls.count
+            ? "\(copied) \(copied == 1 ? "Song" : "Songs") importiert."
+            : "\(copied) von \(urls.count) Dateien importiert (nur Audiodateien)."
+        await rescan()
+    }
+
+    func removeFolder(_ id: UUID) {
+        userData.extraFolders.removeAll { $0.id == id }
+        extraRoots[id] = nil
+        files.removeAll { $0.root == .extra(id) }
+        try? store.save(IndexCache(files: files))
+        changed()
+    }
+
+    func isReachable(_ folder: MusicFolder) -> Bool { extraRoots[folder.id] != nil }
+
+    /// Newest first, each album or playlist once, at most 12.
+    func notePlayed(_ item: RecentItem) {
+        var recent = userData.recentlyPlayed.filter { $0 != item }
+        recent.insert(item, at: 0)
+        userData.recentlyPlayed = Array(recent.prefix(12))
+        persist()
     }
 
     func importBackup(from url: URL) async {
@@ -163,6 +245,10 @@ final class LibraryController {
     }
 
     func markUnplayable(_ id: SongID) { unplayable.insert(id) }
+
+    private func extraRoot(_ kind: RootKind) -> URL? {
+        userData.extraFolders.first { $0.kind == kind }.flatMap { extraRoots[$0.id] }
+    }
 
     private func editPlaylist(_ id: UUID, _ change: (inout OwnPlaylist) -> Void) {
         guard let i = userData.ownPlaylists.firstIndex(where: { $0.id == id }) else { return }

@@ -90,29 +90,78 @@ extension View {
     func songActions(_ track: Track) -> some View { modifier(SongActions(track: track)) }
 }
 
+/// Tap = play, „Auswählen“ = pick several songs and add them to a playlist in one go.
 struct SongList: View {
     let tracks: [Track]
     let contextName: String
     @Environment(PlayerController.self) private var player
+    @State private var selecting = false
+    @State private var selection = Set<SongID>()
+    @State private var showPicker = false
 
     var body: some View {
-        List {
+        List(selection: $selection) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { i, track in
-                Button { player.play(ids: tracks.map(\.id), startAt: i, contextName: contextName) } label: {
-                    SongRow(track: track)
+                if selecting {
+                    SongRow(track: track).tag(track.id).accessibilityIdentifier("select.\(track.title)")
+                } else {
+                    Button { player.play(ids: tracks.map(\.id), startAt: i, contextName: contextName) } label: {
+                        SongRow(track: track)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("song.\(track.title)")
+                    .songActions(track)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("song.\(track.title)")
-                .songActions(track)
             }
         }
         .listStyle(.plain)
+        .environment(\.editMode, .constant(selecting ? .active : .inactive))
+        .toolbar {
+            if !tracks.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(selecting ? "Fertig" : "Auswählen") { setSelecting(!selecting) }
+                        .accessibilityIdentifier("selectButton")
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                Button { showPicker = true } label: {
+                    Label(selection.isEmpty ? "Songs auswählen" : "\(selection.count) zur Playlist hinzufügen",
+                          systemImage: "text.badge.plus")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(selection.isEmpty)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("addSelectionToPlaylist")
+            }
+        }
+        .sheet(isPresented: $showPicker) {
+            NavigationStack {
+                // Keep the list order, not the order of tapping.
+                PlaylistPicker(songs: tracks.map(\.id).filter(selection.contains)) {
+                    showPicker = false
+                    setSelecting(false)
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func setSelecting(_ on: Bool) {
+        selection.removeAll()
+        withAnimation { selecting = on }
     }
 }
 
 struct PlayShuffleButtons: View {
     let ids: [SongID]
     let contextName: String
+    var source: RecentItem?
     @Environment(PlayerController.self) private var player
 
     var body: some View {
@@ -132,6 +181,6 @@ struct PlayShuffleButtons: View {
     private func start(shuffled: Bool) {
         guard !ids.isEmpty else { return }
         player.setShuffle(shuffled)
-        player.play(ids: ids, startAt: shuffled ? Int.random(in: ids.indices) : 0, contextName: contextName)
+        player.play(ids: ids, startAt: shuffled ? Int.random(in: ids.indices) : 0, contextName: contextName, source: source)
     }
 }

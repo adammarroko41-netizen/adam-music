@@ -2,11 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryHomeView: View {
-    private enum ImportMode { case folder, backup }
-
     @Environment(LibraryController.self) private var library
     @State private var showImporter = false
-    @State private var importMode = ImportMode.folder
+    private let columns = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
 
     var body: some View {
         Group {
@@ -14,15 +12,15 @@ struct LibraryHomeView: View {
                 ContentUnavailableView {
                     Label("Keine Musik", systemImage: "music.note.house")
                 } description: {
-                    Text("Wähle deinen SpotiFLAC-Ordner in der Dateien-App aus (Auf meinem iPhone → SpotiFLAC).")
+                    Text("Wähle deinen SpotiFLAC-Ordner in der Dateien-App aus (Auf meinem iPhone → SpotiFLAC). Weitere Ordner und einzelne Dateien fügst du in den Einstellungen hinzu.")
                 } actions: {
-                    Button("SpotiFLAC-Ordner auswählen") { pick(.folder) }.buttonStyle(.borderedProminent)
+                    Button("SpotiFLAC-Ordner auswählen") { showImporter = true }.buttonStyle(.borderedProminent)
                 }
             } else {
                 List {
                     if library.folderAccessLost {
                         Section {
-                            Button { pick(.folder) } label: {
+                            Button { showImporter = true } label: {
                                 Label("Kein Zugriff auf den SpotiFLAC-Ordner – Ordner neu auswählen",
                                       systemImage: "exclamationmark.triangle.fill")
                             }
@@ -37,39 +35,68 @@ struct LibraryHomeView: View {
                         } label: { Label("Songs", systemImage: "music.note") }
                     }
                     .font(.title3)
+                    recentSection
                 }
                 .listStyle(.plain)
             }
         }
         .navigationTitle("Bibliothek")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { pick(.folder) } label: { Label("SpotiFLAC-Ordner wählen", systemImage: "folder") }
-                    Button { pick(.backup) } label: { Label("SpotiFLAC-Backup importieren", systemImage: "square.and.arrow.down") }
-                    Button { Task { await library.rescan() } } label: { Label("Neu einlesen", systemImage: "arrow.clockwise") }
-                } label: {
-                    if library.isScanning { ProgressView() } else { Image(systemName: "ellipsis.circle") }
-                }
-                .accessibilityLabel("Mehr")
-            }
+            if library.isScanning { ToolbarItem(placement: .topBarTrailing) { ProgressView() } }
         }
-        .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: importMode == .backup ? [.zip] : [.folder]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
-            let mode = importMode
-            Task {
-                switch mode {
-                case .folder: await library.setFolder(url)
-                case .backup: await library.importBackup(from: url)
+            Task { await library.setFolder(url) }
+        }
+    }
+
+    /// Like Apple Music: covers of what was played last (albums and playlists), newest first.
+    @ViewBuilder
+    private var recentSection: some View {
+        let items = library.userData.recentlyPlayed.compactMap(resolve)
+        if !items.isEmpty {
+            Section {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                    ForEach(items, id: \.id) { item in
+                        NavigationLink { item.destination } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ArtworkView(albumKey: item.albumKey, cornerRadius: 8)
+                                Text(item.title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
+                                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("recent.\(item.title)")
+                    }
                 }
+                .padding(.vertical, 8)
+                .listRowSeparator(.hidden)
+            } header: {
+                Text("Zuletzt gespielt").font(.title2.bold()).foregroundStyle(.primary).textCase(nil)
             }
         }
     }
 
-    private func pick(_ mode: ImportMode) {
-        importMode = mode
-        showImporter = true
+    private struct Recent {
+        let id: String
+        let title: String
+        let subtitle: String
+        let albumKey: String?
+        let destination: AnyView
+    }
+
+    private func resolve(_ item: RecentItem) -> Recent? {
+        switch item {
+        case .album(let key):
+            guard let album = library.index.albums.first(where: { $0.id == key }) else { return nil }
+            return Recent(id: "a:" + key, title: album.title, subtitle: album.artist, albumKey: album.id,
+                          destination: AnyView(AlbumDetailView(album: album)))
+        case .playlist(let id):
+            guard let playlist = library.playlists.first(where: { $0.id == id }) else { return nil }
+            let cover = playlist.playableIDs.first.flatMap(library.track(for:))?.albumKey
+            return Recent(id: "p:" + id, title: playlist.name, subtitle: "Playlist", albumKey: cover,
+                          destination: AnyView(PlaylistDetailView(playlistID: id)))
+        }
     }
 }
 
@@ -109,12 +136,12 @@ struct AlbumDetailView: View {
                     .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
                 Text(album.title).font(.title2.bold()).multilineTextAlignment(.center)
                 Text(album.artist).font(.title3).foregroundStyle(.tint)
-                PlayShuffleButtons(ids: album.tracks.map(\.id), contextName: album.title).padding(.top, 8)
+                PlayShuffleButtons(ids: album.tracks.map(\.id), contextName: album.title, source: .album(album.id)).padding(.top, 8)
             }
             .frame(maxWidth: .infinity)
             .listRowSeparator(.hidden)
             ForEach(Array(album.tracks.enumerated()), id: \.element.id) { i, track in
-                Button { player.play(ids: album.tracks.map(\.id), startAt: i, contextName: album.title) } label: {
+                Button { player.play(ids: album.tracks.map(\.id), startAt: i, contextName: album.title, source: .album(album.id)) } label: {
                     HStack(spacing: 16) {
                         Text(track.trackNumber.map { "\($0)" } ?? "–").foregroundStyle(.secondary).frame(width: 24)
                         Text(track.title).lineLimit(1)

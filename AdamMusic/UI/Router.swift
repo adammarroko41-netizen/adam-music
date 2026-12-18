@@ -1,7 +1,7 @@
 import SwiftUI
 import Observation
 
-enum AppTab: Hashable { case library, favorites, search }
+enum AppTab: Hashable { case library, favorites, search, settings }
 enum LibraryRoute: Hashable { case album(String), artist(String) }
 
 /// App-wide navigation, so the „•••“ menu can jump to an album, an artist or the queue from anywhere.

@@ -74,7 +74,7 @@ struct PlaylistDetailView: View {
     @ViewBuilder
     private func content(_ playlist: ResolvedPlaylist) -> some View {
         List {
-            PlayShuffleButtons(ids: playlist.playableIDs, contextName: playlist.name)
+            PlayShuffleButtons(ids: playlist.playableIDs, contextName: playlist.name, source: .playlist(playlist.id))
                 .listRowSeparator(.hidden)
             ForEach(Array(playlist.items.enumerated()), id: \.offset) { i, item in
                 row(playlist, item, i)
@@ -120,7 +120,7 @@ struct PlaylistDetailView: View {
     private func row(_ playlist: ResolvedPlaylist, _ item: PlaylistItem, _ i: Int) -> some View {
         if let id = item.songID, let track = library.track(for: id) {
             let start = playlist.items[..<i].filter { !$0.isMissing }.count
-            Button { player.play(ids: playlist.playableIDs, startAt: start, contextName: playlist.name) } label: {
+            Button { player.play(ids: playlist.playableIDs, startAt: start, contextName: playlist.name, source: .playlist(playlist.id)) } label: {
                 SongRow(track: track)
             }
             .buttonStyle(.plain)

@@ -20,17 +20,22 @@ final class PlayerController {
     @ObservationIgnored private let engine = AudioEngine()
     @ObservationIgnored private var nowPlaying: NowPlayingBridge?
     @ObservationIgnored private let defaults: UserDefaults
-    static let crossfadeSeconds = 6.0
+    static let crossfadeRange = 1.0...12.0
 
     private(set) var autoplay = false
     private(set) var crossfade = false
+    /// Length of the crossfade, 1–12 s, set in the settings.
+    private(set) var crossfadeSeconds = 6.0
 
     init(library: LibraryController, defaults: UserDefaults = .standard) {
         self.library = library
         self.defaults = defaults
         autoplay = defaults.bool(forKey: "autoplay")
         crossfade = defaults.bool(forKey: "crossfade")
-        engine.crossfadeDuration = crossfade ? Self.crossfadeSeconds : 0
+        if defaults.object(forKey: "crossfadeSeconds") != nil {
+            crossfadeSeconds = Self.clampFade(defaults.double(forKey: "crossfadeSeconds"))
+        }
+        engine.crossfadeDuration = crossfade ? crossfadeSeconds : 0
         engine.onCrossfade = { [weak self] url in self?.crossfadeStarted(to: url) }
         engine.onEnded = { [weak self] in self?.handleEnded() }
         engine.onFailed = { [weak self] in self?.skipUnplayable() }
@@ -48,9 +53,11 @@ final class PlayerController {
 
     var currentTrack: Track? { queue.current.flatMap { library.track(for: $0) } }
 
-    func play(ids: [SongID], startAt index: Int, contextName name: String) {
+    /// `source`: what the start screen lists under „Zuletzt gespielt“; by default the song's album.
+    func play(ids: [SongID], startAt index: Int, contextName name: String, source: RecentItem? = nil) {
         queue.play(context: ids, startAt: index)
         contextName = name
+        if let item = source ?? currentTrack.map({ .album($0.albumKey) }) { library.notePlayed(item) }
         loadCurrent(autoplay: true)
     }
 
@@ -63,7 +70,7 @@ final class PlayerController {
             loadCurrent(autoplay: false)
             toast = "Bereit zum Abspielen"
         } else {
-            toast = "Als Nächstes · Priorität \(priority)"
+            toast = "Zur Warteschlange hinzugefügt – Platz \(priority)"
         }
     }
 
@@ -72,6 +79,7 @@ final class PlayerController {
     func resume() {
         guard queue.current != nil else { return }
         if sleepTimer.isExpired(at: now()) { sleepTimer.cancel() }
+        engine.masterVolume = 1
         engine.play()
         setPlaying(true)
     }
@@ -122,7 +130,17 @@ final class PlayerController {
     func setCrossfade(_ on: Bool) {
         crossfade = on
         defaults.set(on, forKey: "crossfade")
-        engine.crossfadeDuration = on ? Self.crossfadeSeconds : 0
+        engine.crossfadeDuration = on ? crossfadeSeconds : 0
+    }
+
+    func setCrossfadeSeconds(_ seconds: Double) {
+        crossfadeSeconds = Self.clampFade(seconds)
+        defaults.set(crossfadeSeconds, forKey: "crossfadeSeconds")
+        if crossfade { engine.crossfadeDuration = crossfadeSeconds }
+    }
+
+    private static func clampFade(_ seconds: Double) -> Double {
+        min(max(seconds.rounded(), crossfadeRange.lowerBound), crossfadeRange.upperBound)
     }
 
     /// The engine already fades into `url`; move the queue along without reloading.
@@ -139,10 +157,20 @@ final class PlayerController {
     }
 
     func startSleepTimer(minutes: Int) {
-        if sleepTimer.start(minutes: minutes, now: now()) { toast = "Sleep-Timer: \(minutes) Minuten" }
+        if sleepTimer.start(minutes: minutes, now: now()) {
+            engine.masterVolume = 1
+            toast = "Sleep-Timer: \(minutes) Minuten"
+        }
     }
 
-    func cancelSleepTimer() { sleepTimer.cancel() }
+    func cancelSleepTimer() {
+        sleepTimer.cancel()
+        engine.masterVolume = 1
+    }
+
+    /// The last seconds of the sleep timer fade the music out instead of cutting it off.
+    static let sleepFadeSeconds = 8.0
+    var volume: Float { engine.masterVolume }
 
     /// Called every 0.5 s while playing: progress, preloading of the next song, sleep timer.
     func tick(_ seconds: Double) {
@@ -153,7 +181,10 @@ final class PlayerController {
         if sleepTimer.isExpired(at: now()) {
             sleepTimer.cancel()
             pause()
+            engine.masterVolume = 1
             toast = "Sleep-Timer abgelaufen"
+        } else if let left = sleepTimer.remaining(at: now()), left < Self.sleepFadeSeconds {
+            engine.masterVolume = Float(left / Self.sleepFadeSeconds)
         }
     }
 

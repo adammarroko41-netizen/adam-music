@@ -127,4 +127,56 @@ final class LibraryControllerTests: XCTestCase {
         let after = try FileManager.default.attributesOfItem(atPath: indexFile.path)[.modificationDate] as? Date
         XCTAssertEqual(before, after)
     }
+
+    func testExtraFolderSongsJoinAndLeaveTheLibrary() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let extra = base.appendingPathComponent("Andere", isDirectory: true)
+        try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: true)
+        try AudioFixture.writeSilence(to: extra.appendingPathComponent("Song D - Other.wav"), seconds: 1)
+        await library.addFolder(extra)
+        XCTAssertEqual(library.index.tracks.count, 4)
+        XCTAssertEqual(library.playlists.map(\.name), ["Chill"])
+        let song = try XCTUnwrap(library.index.tracks.first { $0.title == "Song D" })
+        XCTAssertNotNil(library.url(for: song))
+
+        let reopened = makeController()
+        XCTAssertEqual(reopened.userData.extraFolders.map(\.name), ["Andere"])
+        await reopened.rescan()
+        XCTAssertEqual(reopened.index.tracks.count, 4)
+
+        await reopened.addFolder(extra)
+        XCTAssertEqual(reopened.userData.extraFolders.count, 1)
+        reopened.removeFolder(reopened.userData.extraFolders[0].id)
+        XCTAssertEqual(reopened.index.tracks.count, 3)
+        XCTAssertTrue(makeController().userData.extraFolders.isEmpty)
+    }
+
+    func testRecentlyPlayedKeepsTwelveWithoutDuplicates() {
+        let library = makeController()
+        for i in 0..<15 { library.notePlayed(.album("a\(i)")) }
+        library.notePlayed(.album("a5"))
+        XCTAssertEqual(library.userData.recentlyPlayed.count, 12)
+        XCTAssertEqual(library.userData.recentlyPlayed.first, .album("a5"))
+        XCTAssertEqual(Set(library.userData.recentlyPlayed).count, 12)
+        XCTAssertEqual(makeController().userData.recentlyPlayed.first, .album("a5"))
+    }
+
+    func testSingleFilesAreCopiedIntoTheAppWithoutClobbering() async throws {
+        let library = makeController()
+        let outside = base.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let song = outside.appendingPathComponent("Song E - Artist.wav")
+        try AudioFixture.writeSilence(to: song, seconds: 1)
+        let note = outside.appendingPathComponent("notes.txt")
+        try "x".write(to: note, atomically: true, encoding: .utf8)
+        await library.importFiles([song, note])
+        await library.importFiles([song])
+        let local = try FileManager.default.contentsOfDirectory(atPath: base.appendingPathComponent("Local").path).sorted()
+        XCTAssertEqual(local, ["Song E - Artist 2.wav", "Song E - Artist.wav"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: song.path))
+        XCTAssertEqual(library.index.tracks.map(\.title), ["Song E"])
+        XCTAssertEqual(library.message, "1 Song importiert.")
+    }
 }
+
