@@ -16,7 +16,9 @@ Mini- und Vollbild-Player kommen von [LNPopupUI](https://github.com/LeoNatan/LNP
 
 1. App öffnen → **SpotiFLAC-Ordner auswählen** → *Auf meinem iPhone → SpotiFLAC*.
 2. Weitere Musik: *Einstellungen → Ordner hinzufügen* (beliebig viele Ordner) oder *Einzelne Dateien importieren*
-   (die Dateien werden in die App kopiert).
+   (die Dateien werden in die App kopiert). **OGG-Dateien** (.ogg/.oga/.opus, z. B. von YouTube) kann iOS nicht
+   abspielen; die App wandelt sie beim Einlesen einmal in .m4a um (bei langen Mixes dauert das etwas,
+   oben rechts dreht sich dann ein Kreis). Das Original bleibt unverändert.
 3. Playlists: Exportiert SpotiFLAC eine Playlist als **.m3u8** in den SpotiFLAC-Ordner, erscheint sie automatisch
    mit dem Dateinamen als Namen (z. B. `mix.m3u8` → „mix“) und in derselben Reihenfolge. Alternativ ein
    SpotiFLAC-Backup (ohne Erweiterungen/Geheimnisse) über *Einstellungen → Backup importieren*.
