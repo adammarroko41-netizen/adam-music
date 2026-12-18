@@ -76,15 +76,22 @@ final class QueueSwipeUITests: XCTestCase {
     private func enqueue(_ title: String) {
         let row = app.buttons["song.\(title)"]
         require(row.waitForExistence(timeout: 10), "\(title) fehlt")
-        row.swipeRight()
         // A full swipe enqueues at once; a partial one reveals the button. The toast lives ~1.6 s, so poll both.
+        // A tap while the button is still sliding in only closes the row, so let it settle and retry the swipe.
         let action = app.buttons["Als Nächstes"]
         let toast = app.staticTexts["toast"]
-        let deadline = Date().addingTimeInterval(6)
-        while Date() < deadline {
-            if toast.exists { return }
-            if action.exists && action.isHittable { action.tap() }
-            usleep(100_000)
+        for _ in 0..<3 {
+            row.swipeRight()
+            let deadline = Date().addingTimeInterval(4)
+            while Date() < deadline {
+                if toast.exists { return }
+                if action.exists && action.isHittable {
+                    usleep(500_000)
+                    if toast.exists { return }
+                    if action.exists { action.tap() }
+                }
+                usleep(100_000)
+            }
         }
         require(false, "Kein Toast nach Wischen auf \(title)")
     }
