@@ -14,7 +14,7 @@ struct FileEntry {
 }
 
 enum FolderAccess {
-    static let audioExtensions: Set<String> = ["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"]
+    static let audioExtensions = Set(["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"])
         .union(OggPacketReader.extensions)
 
     static func makeBookmark(for url: URL) throws -> Data {
