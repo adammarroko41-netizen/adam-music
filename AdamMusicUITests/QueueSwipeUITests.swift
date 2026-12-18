@@ -19,7 +19,8 @@ final class QueueSwipeUITests: XCTestCase {
         let first = app.buttons["song.Test Song 1"]
         require(first.waitForExistence(timeout: 10), "Song 1 fehlt")
         first.tap()
-        let mini = app.descendants(matching: .any)["PopupBarView"].firstMatch
+        // The LNPopupUI bar has no identifier of its own; its „Nächster Titel“ button marks it.
+        let mini = app.buttons["Nächster Titel"]
         require(mini.waitForExistence(timeout: 10), "Mini-Player erscheint nicht")
         // Paused, so a slow CI machine can never let song 1 end and pull song 2 out of the queue.
         tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
@@ -35,7 +36,7 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(menuEnqueue, "Menüpunkt Zur Warteschlange hinzufügen fehlt")
         // The toast is too short-lived to assert reliably after a sheet; upnext-3 below proves the order.
 
-        tapWhenReady(mini, "Mini-Player nicht antippbar")
+        openPlayer(from: mini)
         let queueButton = app.buttons["queueButton"]
         require(queueButton.waitForExistence(timeout: 10), "Warteschlangen-Knopf fehlt")
         queueButton.tap()
@@ -75,7 +76,9 @@ final class QueueSwipeUITests: XCTestCase {
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
         top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         require(waitUntilGone(queueButton), "Player schließt beim Herunterwischen nicht")
-        require(mini.waitForExistence(timeout: 10), "Mini-Player nach Schließen fehlt")
+        let back = NSPredicate(format: "exists == true AND hittable == true")
+        require(XCTWaiter.wait(for: [expectation(for: back, evaluatedWith: mini)], timeout: 10) == .completed,
+                "Mini-Player nach Schließen fehlt")
     }
 
     private func enqueue(_ title: String) {
@@ -143,8 +146,18 @@ final class QueueSwipeUITests: XCTestCase {
         crossfade.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let seconds = app.sliders["settings.crossfadeSeconds"]
         require(seconds.waitForExistence(timeout: 5), "Regler für die Überblend-Dauer fehlt")
+        // The floating mini player covers the end of the form until it is scrolled up.
+        app.swipeUp()
         seconds.adjust(toNormalizedSliderPosition: 1)
         require(app.staticTexts["Dauer: 12 Sekunden"].waitForExistence(timeout: 5), "Dauer zeigt nicht 12 Sekunden")
+    }
+
+    /// Taps the title area of the mini player, left of its buttons.
+    private func openPlayer(from next: XCUIElement) {
+        let ready = NSPredicate(format: "exists == true AND hittable == true")
+        require(XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: next)], timeout: 10) == .completed,
+                "Mini-Player nicht antippbar")
+        next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -190, dy: 0)).tap()
     }
 
     private func waitUntilGone(_ element: XCUIElement) -> Bool {
