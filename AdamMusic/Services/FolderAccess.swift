@@ -16,7 +16,7 @@ struct FileEntry {
 }
 
 enum FolderAccess {
-    static let audioExtensions: Set<String> = ["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"]
+    static let audioExtensions = Set(["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"])
         .union(OggTags.extensions)
     /// Seconds one file may take to read its tags before the scan moves on with the file name.
     static let readTimeout: Double = 20
