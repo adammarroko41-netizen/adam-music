@@ -230,6 +230,31 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testOggSongsAreConvertedAfterTheScanAndGetTheirLength() async throws {
+        let root = try makeSpotiflac()
+        let vorbis = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "vorbis-mono", withExtension: "ogg"))
+        try FileManager.default.copyItem(at: vorbis, to: root.appendingPathComponent("Alt - Band.ogg"))
+        try Data(repeating: 0x42, count: 5000).write(to: root.appendingPathComponent("Kaputt - DJ.ogg"))
+        let library = makeController()
+        await library.setFolder(root)
+
+        let song = try XCTUnwrap(library.index.tracks.first { $0.relativePath == "Alt - Band.ogg" })
+        XCTAssertEqual(song.duration, 1.5, accuracy: 0.1, "Vorbis-Länge nach dem Umwandeln nachgetragen")
+        XCTAssertEqual(library.url(for: song)?.pathExtension, "m4a")
+        XCTAssertEqual(library.sourceURL(for: song)?.pathExtension, "ogg")
+        let broken = try XCTUnwrap(library.index.tracks.first { $0.relativePath == "Kaputt - DJ.ogg" })
+        XCTAssertNil(library.url(for: broken))
+        let brokenCopy = try XCTUnwrap(library.convertedURL(for: broken))
+        XCTAssertTrue(OggConverter.isDone(brokenCopy), "kaputte Datei wird nicht bei jedem Scan neu versucht")
+        XCTAssertFalse(library.isConverting)
+        XCTAssertNil(library.progress)
+
+        // Survives a restart: the length stays.
+        let reopened = makeController()
+        let again = try XCTUnwrap(reopened.index.tracks.first { $0.relativePath == "Alt - Band.ogg" })
+        XCTAssertEqual(again.duration, 1.5, accuracy: 0.1)
+    }
+
     func testSongsCanBeAddedToFolderPlaylistsAndStayAfterRestart() async throws {
         let library = makeController()
         await library.setFolder(try makeSpotiflac())

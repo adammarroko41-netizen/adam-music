@@ -4,7 +4,8 @@ enum MetadataReader {
     /// FLAC via our own parser (reliable ISRC/track numbers), everything else via AVFoundation.
     /// Never throws; missing values stay nil and `Track.make` falls back to the file name.
     static func read(url: URL) async -> (metadata: ScannedMetadata, artwork: Data?) {
-        if url.pathExtension.lowercased() == "flac", let tags = FLACMetadataParser.read(url: url) {
+        // On a GCD thread: a file that blocks (cloud placeholder) must not stall Swift's small task pool.
+        if url.pathExtension.lowercased() == "flac", let tags = await Blocking.run({ FLACMetadataParser.read(url: url) }) {
             var metadata = tags.metadata
             if metadata.duration == 0 { metadata.duration = await duration(of: AVURLAsset(url: url)) }
             return (metadata, tags.picture)
@@ -27,22 +28,17 @@ enum MetadataReader {
         return (m, artwork ?? nil)
     }
 
-    /// Ogg: tags from the file itself, sound from the converted copy, which is made here if it is missing.
-    /// A file that cannot be converted gets a marker, so it is not tried again on every scan; it shows up but cannot play.
-    static func readOgg(url: URL, convertingTo target: URL) async -> (metadata: ScannedMetadata, artwork: Data?) {
-        let info = OggPacketReader.info(url: url)
-        var metadata = info?.tags.metadata ?? ScannedMetadata()
-        if FileManager.default.fileExists(atPath: target.path) {
-            metadata.duration = await duration(of: AVURLAsset(url: target))
-        } else if !FileManager.default.fileExists(atPath: OggConverter.failureMarker(for: target).path) {
-            do {
-                metadata.duration = try OggConverter.convert(url, to: target)
-            } catch {
-                try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                FileManager.default.createFile(atPath: OggConverter.failureMarker(for: target).path, contents: nil)
+    /// Ogg: tags (and for Opus the length) straight from the file. The playable copy is made later, after the scan
+    /// (`LibraryController.convertOggFiles`), so a big Ogg library shows up at once.
+    static func readOgg(url: URL) async -> (metadata: ScannedMetadata, artwork: Data?) {
+        await Blocking.run {
+            guard let info = OggPacketReader.info(url: url) else { return (ScannedMetadata(), nil) }
+            var metadata = info.tags.metadata
+            if case let .opus(_, preSkip, _) = info.codec, let granule = OggPacketReader.lastGranule(url: url) {
+                metadata.duration = max(0, Double(granule - Int64(preSkip)) / 48000)
             }
+            return (metadata, info.tags.picture)
         }
-        return (metadata, info?.tags.picture)
     }
 
     private static func duration(of asset: AVURLAsset) async -> Double {
@@ -72,7 +68,10 @@ extension MetadataReader {
     /// a „Song.lrc“ next to „Song.flac“ counts as well.
     static func lyrics(url: URL) async -> [LyricLine]? {
         var embedded: String?
-        if url.pathExtension.lowercased() == "flac", let tags = FLACMetadataParser.read(url: url) {
+        let ext = url.pathExtension.lowercased()
+        let ownTags = ext == "flac" ? FLACMetadataParser.read(url: url)
+            : OggPacketReader.extensions.contains(ext) ? OggPacketReader.info(url: url)?.tags : nil
+        if let tags = ownTags {
             embedded = ["LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"].lazy.compactMap { tags.first($0) }.first
         } else {
             embedded = (try? await AVURLAsset(url: url).load(.lyrics)) ?? nil

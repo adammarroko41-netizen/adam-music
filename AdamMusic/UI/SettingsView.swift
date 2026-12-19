@@ -46,7 +46,11 @@ struct SettingsView: View {
                     HStack {
                         Label("Neu einlesen", systemImage: "arrow.clockwise")
                         Spacer()
-                        if library.isScanning { ProgressView() }
+                        if let progress = library.progress {
+                            Text(progress).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                                .accessibilityIdentifier("settings.progress")
+                        }
+                        if library.isScanning || library.isConverting { ProgressView() }
                     }
                 }
             }

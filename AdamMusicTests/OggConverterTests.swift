@@ -85,34 +85,44 @@ final class OggConverterTests: XCTestCase {
         XCTAssertEqual(left, [], "keine halben Temp-Dateien")
     }
 
-    func testScanConvertsOnceAndShowsTags() async throws {
+    /// The scan only reads tags: a big Ogg library shows up at once, converting comes afterwards.
+    func testScanShowsOggTagsAtOnceWithoutConverting() async throws {
         let music = dir.appendingPathComponent("Music", isDirectory: true)
-        let converted = dir.appendingPathComponent("Converted", isDirectory: true)
         try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: try fixture("opus-stereo"), to: music.appendingPathComponent("Langer Mix - DJ.ogg"))
         try Data(repeating: 0x42, count: 5000).write(to: music.appendingPathComponent("Kaputt - DJ.ogg"))
         let roots = [ScanRoot(url: music, kind: .spotiflac)]
 
-        let first = await FolderAccess.scan(roots: roots, cache: [], converted: converted)
+        let reports = ProgressLog()
+        let first = await FolderAccess.scan(roots: roots, cache: []) { done, total in await reports.add(done, total) }
         XCTAssertEqual(first.count, 2)
         let mix = try XCTUnwrap(first.first { $0.relativePath == "Langer Mix - DJ.ogg" })
         XCTAssertEqual(mix.title, "Opus Titel")
-        XCTAssertEqual(mix.duration, 1.5, accuracy: 0.1)
-        let mixFile = OggConverter.convertedURL(in: converted, root: .spotiflac, relativePath: mix.relativePath,
-                                                size: mix.fileSize, modified: mix.modified)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: mixFile.path))
-        let broken = try XCTUnwrap(first.first { $0.relativePath == "Kaputt - DJ.ogg" })
-        XCTAssertEqual(broken.title, "Kaputt")
-        let brokenFile = OggConverter.convertedURL(in: converted, root: .spotiflac, relativePath: broken.relativePath,
-                                                   size: broken.fileSize, modified: broken.modified)
-        XCTAssertTrue(OggConverter.isDone(brokenFile), "kaputte Datei wird nicht bei jedem Scan neu versucht")
+        XCTAssertEqual(mix.duration, 1.5, accuracy: 0.1, "Opus-Länge kommt aus der Datei, ohne Umwandeln")
+        XCTAssertEqual(try XCTUnwrap(first.first { $0.relativePath == "Kaputt - DJ.ogg" }).title, "Kaputt")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Converted").path))
+        let last = await reports.last
+        XCTAssertEqual(last?.done, 2)
+        XCTAssertEqual(last?.total, 2)
 
-        let stamp = try FileManager.default.attributesOfItem(atPath: mixFile.path)[.modificationDate] as? Date
-        let second = await FolderAccess.scan(roots: roots, cache: first, converted: converted)
+        let second = await FolderAccess.scan(roots: roots, cache: first)
         XCTAssertEqual(second, first)
-        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: mixFile.path)[.modificationDate] as? Date, stamp)
-
-        let withoutFolder = await FolderAccess.scan(roots: roots, cache: [])
-        XCTAssertEqual(withoutFolder, [], "ohne Umwandlungsordner keine Ogg-Songs")
     }
+
+    func testSlowFileDoesNotHoldUpForever() async {
+        let start = Date()
+        let value = await Blocking.withTimeout(0.2, fallback: "Dateiname") {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            return "Tags"
+        }
+        XCTAssertEqual(value, "Dateiname")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        let fast = await Blocking.withTimeout(5, fallback: 0) { 42 }
+        XCTAssertEqual(fast, 42)
+    }
+}
+
+private actor ProgressLog {
+    private(set) var last: (done: Int, total: Int)?
+    func add(_ done: Int, _ total: Int) { last = (done, total) }
 }

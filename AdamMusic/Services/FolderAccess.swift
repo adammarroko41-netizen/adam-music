@@ -11,11 +11,15 @@ struct FileEntry {
     let size: Int64
     let created: Date
     let modified: Date
+    /// false for a cloud file that is not on the device yet: reading it could block for a long time.
+    var isDownloaded = true
 }
 
 enum FolderAccess {
     static let audioExtensions = Set(["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"])
         .union(OggPacketReader.extensions)
+    /// Seconds one file may take to read its tags before the scan moves on with the file name.
+    static let readTimeout: Double = 20
 
     static func makeBookmark(for url: URL) throws -> Data {
         try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -33,7 +37,8 @@ enum FolderAccess {
     }
 
     static func listAudioFiles(in root: URL) -> [FileEntry] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey,
+                                     .ubiquitousItemDownloadingStatusKey]
         let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
         guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
                                                                options: [.skipsHiddenFiles, .skipsPackageDescendants])
@@ -46,7 +51,8 @@ enum FolderAccess {
             let modified = values.contentModificationDate ?? .distantPast
             result.append(FileEntry(url: url, relativePath: String(path.dropFirst(rootPath.count + 1)),
                                     size: Int64(values.fileSize ?? 0), created: values.creationDate ?? modified,
-                                    modified: modified))
+                                    modified: modified,
+                                    isDownloaded: values.ubiquitousItemDownloadingStatus.map { $0 == .current } ?? true))
         }
         return result.sorted { $0.relativePath < $1.relativePath }
     }
@@ -68,39 +74,46 @@ enum FolderAccess {
     }
 
     /// Incremental: a file with the same root, path, size and modification date reuses its cached track.
-    /// Ogg files are converted into `converted` (once); without that folder they are left out.
-    static func scan(roots: [ScanRoot], cache: [Track], converted: URL? = nil) async -> [Track] {
+    /// Only reads tags (Ogg files are converted afterwards). One file never holds up the scan for more than
+    /// `readTimeout`; `progress(done, total)` follows every file that had to be read.
+    static func scan(roots: [ScanRoot], cache: [Track],
+                     progress: @escaping @Sendable (Int, Int) async -> Void = { _, _ in }) async -> [Track] {
         var cached: [String: Track] = [:]
         for track in cache { cached[track.root.rawValue + "/" + track.relativePath] = track }
+        let listed = roots.map { root in (root, listAudioFiles(in: root.url)) }
+        let total = listed.reduce(0) { $0 + $1.1.count }
+        var done = 0
         var result: [Track] = []
-        for root in roots {
-            for file in listAudioFiles(in: root.url) {
-                var oggTarget: URL?
-                if OggPacketReader.extensions.contains(file.url.pathExtension.lowercased()) {
-                    guard let converted else { continue }
-                    oggTarget = OggConverter.convertedURL(in: converted, root: root.kind, relativePath: file.relativePath,
-                                                          size: file.size, modified: file.modified)
-                }
+        for (root, files) in listed {
+            for file in files {
+                done += 1
                 if let hit = cached[root.kind.rawValue + "/" + file.relativePath],
-                   hit.fileSize == file.size, hit.modified == file.modified,
-                   oggTarget.map({ OggConverter.isDone($0) }) ?? true {
+                   hit.fileSize == file.size, hit.modified == file.modified {
                     result.append(hit)
                     continue
                 }
-                // ponytail: one file at a time; use a TaskGroup if the first scan of a big library feels slow
-                let read: (metadata: ScannedMetadata, artwork: Data?)
-                if let oggTarget {
-                    read = await MetadataReader.readOgg(url: file.url, convertingTo: oggTarget)
+                var metadata = ScannedMetadata()
+                var artwork: Data?
+                var modified = file.modified
+                if file.isDownloaded {
+                    let isOgg = OggPacketReader.extensions.contains(file.url.pathExtension.lowercased())
+                    // ponytail: one file at a time; use a TaskGroup if the first scan of a big library feels slow
+                    (metadata, artwork) = await Blocking.withTimeout(readTimeout, fallback: (ScannedMetadata(), nil)) {
+                        isOgg ? await MetadataReader.readOgg(url: file.url) : await MetadataReader.read(url: file.url)
+                    }
                 } else {
-                    read = await MetadataReader.read(url: file.url)
+                    // Still in the cloud: ask for it and use the file name; `distantPast` makes the next scan read it.
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: file.url)
+                    modified = .distantPast
                 }
-                let (metadata, artwork) = read
                 let track = Track.make(root: root.kind, relativePath: file.relativePath, metadata: metadata,
-                                       created: file.created, modified: file.modified, fileSize: file.size)
-                if !ArtworkCache.hasArtwork(for: track.albumKey), let cover = artwork ?? sidecarCover(next: file.url) {
+                                       created: file.created, modified: modified, fileSize: file.size)
+                if file.isDownloaded, !ArtworkCache.hasArtwork(for: track.albumKey),
+                   let cover = artwork ?? sidecarCover(next: file.url) {
                     ArtworkCache.store(cover, for: track.albumKey)
                 }
                 result.append(track)
+                await progress(done, total)
             }
         }
         return result

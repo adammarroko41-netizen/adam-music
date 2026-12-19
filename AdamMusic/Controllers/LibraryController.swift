@@ -12,6 +12,9 @@ final class LibraryController {
     private(set) var playlists: [ResolvedPlaylist] = []
     private(set) var userData = UserData()
     private(set) var isScanning = false
+    /// „Einlesen 120 / 800“ or „OGG umwandeln 3 / 40“ while work runs; nil when idle.
+    private(set) var progress: String?
+    private(set) var isConverting = false
     private(set) var unplayable: Set<SongID> = []
     private(set) var spotiflacRoot: URL?
     private(set) var folderAccessLost = false
@@ -65,12 +68,19 @@ final class LibraryController {
 
     func track(for id: SongID) -> Track? { index.byID[id] }
 
+    /// What AVPlayer plays: the file itself, or for Ogg its converted copy (nil until converted).
     func url(for track: Track) -> URL? {
+        guard let url = sourceURL(for: track) else { return nil }
+        guard let converted = convertedURL(for: track) else { return url }
+        return FileManager.default.fileExists(atPath: converted.path) ? converted : nil
+    }
+
+    /// The song's own file in its folder (tags, lyrics).
+    func sourceURL(for track: Track) -> URL? {
         let base = track.root == .local ? localRoot : track.root == .spotiflac ? spotiflacRoot : extraRoot(track.root)
         guard let url = base?.appendingPathComponent(track.relativePath),
               FileManager.default.fileExists(atPath: url.path) else { return nil }
-        guard let converted = convertedURL(for: track) else { return url }
-        return FileManager.default.fileExists(atPath: converted.path) ? converted : nil
+        return url
     }
 
     /// Where an Ogg track's playable copy lives; nil for every other format.
@@ -98,10 +108,14 @@ final class LibraryController {
         let scanRoots = roots
         let cache = files
         let converted = convertedRoot
+        let report: @Sendable (Int, Int) async -> Void = { [weak self] done, total in
+            await MainActor.run { self?.progress = "Einlesen \(done) / \(total)" }
+        }
         let (scanned, lists) = await Task.detached(priority: .userInitiated) {
             let lists = scanRoots.filter { $0.kind != .local }.flatMap { FolderAccess.playlistFiles(in: $0.url, kind: $0.kind) }
-            return (await FolderAccess.scan(roots: scanRoots, cache: cache, converted: converted), lists)
+            return (await FolderAccess.scan(roots: scanRoots, cache: cache, progress: report), lists)
         }.value
+        progress = nil
         // Folder unreachable: keep showing what we knew instead of an empty library.
         let scannedKinds = Set(scanRoots.map(\.kind))
         let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
@@ -117,6 +131,40 @@ final class LibraryController {
             rebuild()
         }
         isScanning = false
+        await convertOggFiles()
+    }
+
+    /// Makes the playable copy of every Ogg song that has none yet, one after another, after the scan has
+    /// already shown the songs. A file that cannot be converted gets a marker and is not tried again.
+    /// Runs once at a time; songs found by a scan meanwhile follow in the next round.
+    func convertOggFiles() async {
+        guard !isConverting else { return }
+        isConverting = true
+        defer { isConverting = false; progress = nil }
+        // `distantPast` = still in the cloud; the next scan reads it and then it is converted.
+        let pending = files.filter { track in
+            track.modified != .distantPast && convertedURL(for: track).map { !OggConverter.isDone($0) } == true
+        }
+        var durations: [String: Double] = [:]
+        for (i, track) in pending.enumerated() {
+            guard let source = sourceURL(for: track), let target = convertedURL(for: track) else { continue }
+            progress = "OGG umwandeln \(i + 1) / \(pending.count)"
+            let seconds = await Blocking.run { () -> Double? in
+                do { return try OggConverter.convert(source, to: target) } catch {
+                    try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    FileManager.default.createFile(atPath: OggConverter.failureMarker(for: target).path, contents: nil)
+                    return nil
+                }
+            }
+            if let seconds, track.duration == 0 { durations[track.root.rawValue + "/" + track.relativePath] = seconds }
+        }
+        // Vorbis length is only known after decoding.
+        guard !durations.isEmpty else { return }
+        for i in files.indices {
+            if let seconds = durations[files[i].root.rawValue + "/" + files[i].relativePath] { files[i].duration = seconds }
+        }
+        try? store.save(IndexCache(files: files, playlistFiles: playlistFiles))
+        rebuild()
     }
 
     func setFolder(_ url: URL) async {

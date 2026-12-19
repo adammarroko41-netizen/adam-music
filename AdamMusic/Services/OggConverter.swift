@@ -29,7 +29,9 @@ enum OggConverter {
     /// Removes converted copies (and markers) of files that are no longer in the library.
     static func removeAll(in directory: URL, except keep: Set<String>) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        for name in names where !keep.contains(name) && !keep.contains((name as NSString).deletingPathExtension) {
+        // Names starting with „.“ are conversions in progress (see `convert`).
+        for name in names where !name.hasPrefix(".") && !keep.contains(name)
+            && !keep.contains((name as NSString).deletingPathExtension) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
