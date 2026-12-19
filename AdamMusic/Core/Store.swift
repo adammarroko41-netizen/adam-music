@@ -30,6 +30,11 @@ struct UserData: Codable, Equatable {
     var extraFolders: [MusicFolder] = []
     /// Newest first.
     var recentlyPlayed: [RecentItem] = []
+    /// Songs added in the app to playlists that come from SpotiFLAC (backup, folder, .m3u8), by `ResolvedPlaylist.key`.
+    /// Kept apart from the import, so a new import never loses them.
+    var playlistAdditions: [String: [SongID]] = [:]
+    /// Playlists (by key) with an own picture from the photo library; the picture itself is a file (PlaylistCoverStore).
+    var customCovers: Set<String> = []
 }
 
 extension UserData {
@@ -45,6 +50,8 @@ extension UserData {
         folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
         extraFolders = try c.decodeIfPresent([MusicFolder].self, forKey: .extraFolders) ?? []
         recentlyPlayed = try c.decodeIfPresent([RecentItem].self, forKey: .recentlyPlayed) ?? []
+        playlistAdditions = try c.decodeIfPresent([String: [SongID]].self, forKey: .playlistAdditions) ?? [:]
+        customCovers = try c.decodeIfPresent(Set<String>.self, forKey: .customCovers) ?? []
     }
 }
 

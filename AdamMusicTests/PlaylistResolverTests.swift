@@ -58,4 +58,15 @@ final class PlaylistResolverTests: XCTestCase {
         XCTAssertEqual(lists[2].source, .folder)
         XCTAssertEqual(lists[2].playableIDs, [beta.id])
     }
+
+    func testSongsAddedInTheAppFollowImportedOnes() {
+        let additions = ["backup:" + Normalizer.norm("Chill"): [gamma1.id], "folder:" + Normalizer.norm("F"): [alpha.id]]
+        let lists = PlaylistResolver.resolve(own: [], imported: [ImportedPlaylist(name: "Chill", entries: [entry("Alpha")])],
+                                             folders: [FolderPlaylist(name: "F", songs: [beta.id])],
+                                             additions: additions, index: index)
+        XCTAssertEqual(lists[0].playableIDs, [alpha.id, gamma1.id])
+        XCTAssertEqual(lists[0].items.map(\.addedIndex), [nil, 0])
+        XCTAssertEqual(lists[1].playableIDs, [beta.id, alpha.id])
+        XCTAssertEqual(lists[1].key, "folder:" + Normalizer.norm("F"))
+    }
 }

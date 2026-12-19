@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import XCTest
 @testable import AdamMusic
 
@@ -227,5 +228,43 @@ final class LibraryControllerTests: XCTestCase {
         await library.rescan()
         XCTAssertNil(library.index.tracks.first { $0.relativePath == "Langer Mix - DJ.ogg" })
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testSongsCanBeAddedToFolderPlaylistsAndStayAfterRestart() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let chill = try XCTUnwrap(library.playlists.first { $0.name == "Chill" })
+        let songC = try XCTUnwrap(library.index.tracks.first { $0.title == "Song C" }).id
+        let songA = try XCTUnwrap(library.index.tracks.first { $0.title == "Song A" }).id
+
+        XCTAssertEqual(library.add([songC, songA], to: chill), 1, "Song A ist schon drin")
+        XCTAssertEqual(library.add([songC], to: try XCTUnwrap(library.playlists.first { $0.name == "Chill" })), 0)
+        let reopened = makeController()
+        let after = try XCTUnwrap(reopened.playlists.first { $0.name == "Chill" })
+        XCTAssertEqual(after.items.map(\.title), ["Song A", "Song B", "Song C"])
+
+        reopened.removeAddition(at: try XCTUnwrap(after.items[2].addedIndex), from: after.key)
+        XCTAssertEqual(reopened.playlists.first { $0.name == "Chill" }?.items.map(\.title), ["Song A", "Song B"])
+    }
+
+    func testOwnPlaylistPictureIsStoredScaledAndRemoved() throws {
+        let library = makeController()
+        let id = library.createPlaylist(name: "Flair")
+        let key = try XCTUnwrap(library.playlists.first { $0.name == "Flair" }).key
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 2000, height: 1000)).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2000, height: 1000))
+        }
+        XCTAssertTrue(library.setCover(photo, for: key))
+        XCTAssertTrue(makeController().hasCustomCover(key), "bleibt nach Neustart")
+        let image = try XCTUnwrap(PlaylistCoverStore.image(for: key, in: library.coverDirectory))
+        XCTAssertLessThanOrEqual(max(image.size.width * image.scale, image.size.height * image.scale), PlaylistCoverStore.maxSide)
+
+        XCTAssertFalse(library.setCover(Data("kein Bild".utf8), for: key))
+        XCTAssertNotNil(library.message)
+
+        library.deletePlaylist(id)
+        XCTAssertFalse(library.hasCustomCover(key))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PlaylistCoverStore.fileURL(for: key, in: library.coverDirectory).path))
     }
 }

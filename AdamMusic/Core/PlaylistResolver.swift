@@ -5,6 +5,8 @@ struct PlaylistItem: Hashable {
     let songID: SongID?
     let title: String
     let artist: String
+    /// Position in `UserData.playlistAdditions` for songs added in the app to an imported playlist.
+    var addedIndex: Int? = nil
     var isMissing: Bool { songID == nil }
 }
 
@@ -15,6 +17,18 @@ struct ResolvedPlaylist: Identifiable, Hashable {
     let source: Source
     let items: [PlaylistItem]
     var playableIDs: [SongID] { items.compactMap(\.songID) }
+
+    /// Stable across imports and restarts (unlike the backup's position): additions and pictures hang on it.
+    var key: String { Self.key(source: source, name: name) }
+
+    static func key(source: Source, name: String) -> String {
+        switch source {
+        case .own(let id): "own:\(id.uuidString)"
+        case .backup: "backup:" + Normalizer.norm(name)
+        case .folder: "folder:" + Normalizer.norm(name)
+        case .file: "file:" + Normalizer.norm(name)
+        }
+    }
 }
 
 enum PlaylistResolver {
@@ -36,7 +50,17 @@ enum PlaylistResolver {
 
     static func resolve(own: [OwnPlaylist], imported: [ImportedPlaylist], folders: [FolderPlaylist],
                         files: [M3UPlaylist] = [], fileIDs: [String: SongID] = [:],
+                        additions: [String: [SongID]] = [:],
                         index: LibraryIndex) -> [ResolvedPlaylist] {
+        /// Songs added in the app go after the imported ones.
+        func withAdditions(_ items: [PlaylistItem], _ source: ResolvedPlaylist.Source, _ name: String) -> [PlaylistItem] {
+            let added = additions[ResolvedPlaylist.key(source: source, name: name)] ?? []
+            return items + added.enumerated().map { offset, id in
+                var entry = item(for: id, in: index)
+                entry.addedIndex = offset
+                return entry
+            }
+        }
         var result = own.map { playlist in
             ResolvedPlaylist(id: "own:\(playlist.id.uuidString)", name: playlist.name, source: .own(playlist.id),
                              items: playlist.songs.map { item(for: $0, in: index) })
@@ -52,11 +76,12 @@ enum PlaylistResolver {
                     items.append(item(for: id, in: index))
                 }
             }
-            result.append(ResolvedPlaylist(id: "backup:\(offset)", name: playlist.name, source: .backup, items: items))
+            result.append(ResolvedPlaylist(id: "backup:\(offset)", name: playlist.name, source: .backup,
+                                           items: withAdditions(items, .backup, playlist.name)))
         }
         for folder in folders where !mergedFolders.contains(folder.name) {
             result.append(ResolvedPlaylist(id: "folder:\(folder.name)", name: folder.name, source: .folder,
-                                           items: folder.songs.map { item(for: $0, in: index) }))
+                                           items: withAdditions(folder.songs.map { item(for: $0, in: index) }, .folder, folder.name)))
         }
         for playlist in files {
             let items = playlist.entries.map { entry -> PlaylistItem in
@@ -67,7 +92,8 @@ enum PlaylistResolver {
                     ?? match(ImportedEntry(title: title, artist: artist, durationSeconds: entry.duration), in: index)
                 return id.map { item(for: $0, in: index) } ?? PlaylistItem(songID: nil, title: title, artist: artist)
             }
-            result.append(ResolvedPlaylist(id: "file:\(playlist.name)", name: playlist.name, source: .file, items: items))
+            result.append(ResolvedPlaylist(id: "file:\(playlist.name)", name: playlist.name, source: .file,
+                                           items: withAdditions(items, .file, playlist.name)))
         }
         return result
     }

@@ -118,7 +118,7 @@ struct SongMenuSheet: View {
     }
 }
 
-/// Adds one or several songs to an own playlist (new or existing).
+/// Adds one or several songs to a playlist: a new one, an own one or one from SpotiFLAC.
 struct PlaylistPicker: View {
     let songs: [SongID]
     let close: () -> Void
@@ -132,8 +132,23 @@ struct PlaylistPicker: View {
             Button { askName = true } label: {
                 Label("Neue Playlist", systemImage: "plus").font(.body.weight(.semibold))
             }
-            ForEach(library.userData.ownPlaylists) { playlist in
-                Button(playlist.name) { add(to: playlist.id, name: playlist.name) }
+            ForEach(library.playlists) { playlist in
+                Button { add(to: playlist) } label: {
+                    HStack(spacing: 12) {
+                        PlaylistCoverView(playlist: playlist).frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(playlist.name).lineLimit(1)
+                            Text("\(playlist.items.count) Songs").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if songs.count == 1, let song = songs.first, playlist.playableIDs.contains(song) {
+                            Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("schon drin")
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("picker.\(playlist.name)")
             }
         }
         .listStyle(.plain)
@@ -144,14 +159,23 @@ struct PlaylistPicker: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Erstellen") {
                 let title = name.trimmingCharacters(in: .whitespaces).isEmpty ? "Neue Playlist" : name
-                add(to: library.createPlaylist(name: title), name: title)
+                let id = library.createPlaylist(name: title)
+                songs.forEach { library.add($0, to: id) }
+                toast(added: songs.count, name: title)
             }
         }
     }
 
-    private func add(to id: UUID, name: String) {
-        songs.forEach { library.add($0, to: id) }
-        player.toast = songs.count == 1 ? "Zu „\(name)“ hinzugefügt" : "\(songs.count) Songs zu „\(name)“ hinzugefügt"
+    private func add(to playlist: ResolvedPlaylist) {
+        toast(added: library.add(songs, to: playlist), name: playlist.name)
+    }
+
+    private func toast(added: Int, name: String) {
+        player.toast = switch added {
+        case 0: songs.count == 1 ? "Schon in „\(name)“" : "Alle schon in „\(name)“"
+        case 1: "Zu „\(name)“ hinzugefügt"
+        default: "\(added) Songs zu „\(name)“ hinzugefügt"
+        }
         close()
     }
 }

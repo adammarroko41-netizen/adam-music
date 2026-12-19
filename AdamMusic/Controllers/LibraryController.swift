@@ -255,10 +255,77 @@ final class LibraryController {
 
     func deletePlaylist(_ id: UUID) {
         userData.ownPlaylists.removeAll { $0.id == id }
+        let key = ResolvedPlaylist.key(source: .own(id), name: "")
+        if userData.customCovers.remove(key) != nil { PlaylistCoverStore.remove(for: key, in: coverDirectory) }
         changed()
     }
 
     func add(_ song: SongID, to id: UUID) { editPlaylist(id) { $0.songs.append(song) } }
+
+    /// Into any playlist, imported ones included. Imported playlists skip songs they already hold.
+    /// Returns how many songs went in.
+    @discardableResult
+    func add(_ songs: [SongID], to playlist: ResolvedPlaylist) -> Int {
+        if case .own(let id) = playlist.source {
+            songs.forEach { add($0, to: id) }
+            return songs.count
+        }
+        var present = Set(playlist.playableIDs)
+        let new = songs.filter { present.insert($0).inserted }
+        guard !new.isEmpty else { return 0 }
+        userData.playlistAdditions[playlist.key, default: []].append(contentsOf: new)
+        changed()
+        return new.count
+    }
+
+    /// Removes a song that was added in the app to an imported playlist.
+    func removeAddition(at offset: Int, from key: String) {
+        guard var list = userData.playlistAdditions[key], list.indices.contains(offset) else { return }
+        list.remove(at: offset)
+        userData.playlistAdditions[key] = list.isEmpty ? nil : list
+        changed()
+    }
+
+    // MARK: Playlist pictures
+
+    var coverDirectory: URL { store.directory.appendingPathComponent("PlaylistCovers", isDirectory: true) }
+
+    func hasCustomCover(_ key: String) -> Bool { userData.customCovers.contains(key) }
+    /// Goes up with every new or removed picture, so views redraw even when a picture is only replaced.
+    private(set) var coverRevision = 0
+
+    /// Picture from the photo library; false if it is not an image.
+    @discardableResult
+    func setCover(_ data: Data, for key: String) -> Bool {
+        guard PlaylistCoverStore.save(data, for: key, in: coverDirectory) else {
+            message = "Das Bild konnte nicht geladen werden."
+            return false
+        }
+        userData.customCovers.insert(key)
+        coverRevision += 1
+        persist()
+        return true
+    }
+
+    func removeCover(for key: String) {
+        PlaylistCoverStore.remove(for: key, in: coverDirectory)
+        userData.customCovers.remove(key)
+        coverRevision += 1
+        persist()
+    }
+
+    /// Up to four different album covers from the playlist's songs, in playlist order.
+    func coverAlbums(for playlist: ResolvedPlaylist, limit: Int = 4) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for id in playlist.playableIDs {
+            guard let album = index.byID[id]?.albumKey, seen.insert(album).inserted,
+                  ArtworkCache.hasArtwork(for: album) else { continue }
+            result.append(album)
+            if result.count == limit { break }
+        }
+        return result
+    }
 
     func removeItem(at offset: Int, from id: UUID) {
         editPlaylist(id) { if $0.songs.indices.contains(offset) { $0.songs.remove(at: offset) } }
@@ -307,6 +374,7 @@ final class LibraryController {
             files: playlistFiles.filter { !userData.hiddenFolders.contains($0.name) },
             fileIDs: Dictionary(files.map { (M3UPlaylist.fileKey(($0.relativePath as NSString).lastPathComponent), $0.id) },
                                 uniquingKeysWith: { first, _ in first }),
+            additions: userData.playlistAdditions,
             index: index)
     }
 }
