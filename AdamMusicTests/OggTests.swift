@@ -102,7 +102,8 @@ final class OggLibraryTests: XCTestCase {
         XCTAssertEqual(library.sourceURL(for: track)?.pathExtension, "ogg")
         let seconds = try await AVURLAsset(url: playable).load(.duration).seconds
         XCTAssertEqual(seconds, 2, accuracy: 0.3)
-        XCTAssertTrue(try await AVURLAsset(url: playable).load(.isPlayable))
+        let isPlayable = try await AVURLAsset(url: playable).load(.isPlayable)
+        XCTAssertTrue(isPlayable)
         XCTAssertNil(library.progress)
         XCTAssertFalse(library.isConverting)
 
@@ -110,6 +111,7 @@ final class OggLibraryTests: XCTestCase {
         try FileManager.default.removeItem(at: music.appendingPathComponent("Ogg Lied - Sänger.ogg"))
         await library.rescan()
         XCTAssertTrue(library.index.tracks.isEmpty)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: library.convertedRoot.path), [])
+        let left = try FileManager.default.contentsOfDirectory(atPath: library.convertedRoot.path)
+        XCTAssertEqual(left, [])
     }
 }
