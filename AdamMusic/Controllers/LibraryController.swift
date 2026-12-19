@@ -12,6 +12,9 @@ final class LibraryController {
     private(set) var playlists: [ResolvedPlaylist] = []
     private(set) var userData = UserData()
     private(set) var isScanning = false
+    /// „Einlesen 120 / 800“ or „OGG umwandeln 3 / 40“ while work runs; nil when idle.
+    private(set) var progress: String?
+    private(set) var isConverting = false
     private(set) var unplayable: Set<SongID> = []
     private(set) var spotiflacRoot: URL?
     private(set) var folderAccessLost = false
@@ -21,6 +24,8 @@ final class LibraryController {
 
     @ObservationIgnored let store: Store
     @ObservationIgnored let localRoot: URL
+    /// Playable .m4a copies of Ogg songs (see `OggConverter`).
+    @ObservationIgnored var convertedRoot: URL { store.directory.appendingPathComponent("Converted", isDirectory: true) }
 
     init(store: Store, localRoot: URL) {
         self.store = store
@@ -63,7 +68,15 @@ final class LibraryController {
 
     func track(for id: SongID) -> Track? { index.byID[id] }
 
+    /// What AVPlayer plays: the file itself, or for Ogg its converted copy (nil until converted).
     func url(for track: Track) -> URL? {
+        guard OggConverter.isOgg(track.relativePath) else { return sourceURL(for: track) }
+        let converted = convertedRoot.appendingPathComponent(OggConverter.fileName(for: track))
+        return FileManager.default.fileExists(atPath: converted.path) ? converted : nil
+    }
+
+    /// The song's own file in its folder (tags, lyrics).
+    func sourceURL(for track: Track) -> URL? {
         let base = track.root == .local ? localRoot : track.root == .spotiflac ? spotiflacRoot : extraRoot(track.root)
         guard let url = base?.appendingPathComponent(track.relativePath),
               FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -87,10 +100,14 @@ final class LibraryController {
         }
         let scanRoots = roots
         let cache = files
-        let (scanned, lists) = await Task.detached(priority: .userInitiated) {
+        let (scanned, lists) = await Task.detached(priority: .userInitiated) { [weak self] in
             let lists = scanRoots.filter { $0.kind != .local }.flatMap { FolderAccess.playlistFiles(in: $0.url, kind: $0.kind) }
-            return (await FolderAccess.scan(roots: scanRoots, cache: cache), lists)
+            let scanned = await FolderAccess.scan(roots: scanRoots, cache: cache) { done, total in
+                await MainActor.run { self?.progress = "Einlesen \(done) / \(total)" }
+            }
+            return (scanned, lists)
         }.value
+        progress = nil
         // Folder unreachable: keep showing what we knew instead of an empty library.
         let scannedKinds = Set(scanRoots.map(\.kind))
         let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
@@ -105,6 +122,30 @@ final class LibraryController {
             rebuild()
         }
         isScanning = false
+        await convertOggFiles()
+    }
+
+    /// Converts every Ogg song that has no playable copy yet, one after another, then removes copies of
+    /// songs that are gone. Runs once at a time; a scan during conversion picks up new songs next round.
+    func convertOggFiles() async {
+        guard !isConverting else { return }
+        isConverting = true
+        defer { isConverting = false; progress = nil }
+        let root = convertedRoot
+        // `distantPast` = cloud file not downloaded yet; the next scan reads and converts it.
+        let pending = files.filter { OggConverter.isOgg($0.relativePath) && $0.modified != .distantPast && url(for: $0) == nil }
+        for (i, track) in pending.enumerated() {
+            guard let source = sourceURL(for: track) else { continue }
+            progress = "OGG umwandeln \(i + 1) / \(pending.count)"
+            let target = root.appendingPathComponent(OggConverter.fileName(for: track))
+            let ok = await Blocking.run { (try? OggConverter.convert(source, to: target)) != nil }
+            if !ok { markUnplayable(track.id) }
+        }
+        let keep = Set(files.filter { OggConverter.isOgg($0.relativePath) }.map(OggConverter.fileName(for:)))
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        for name in existing where !keep.contains(name) {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(name))
+        }
     }
 
     func setFolder(_ url: URL) async {

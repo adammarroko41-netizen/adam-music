@@ -39,7 +39,7 @@ struct PlayerView: View {
         }
         .task(id: player.queue.current) {
             lyrics = nil
-            guard let track = player.currentTrack, let url = library.url(for: track) else { return }
+            guard let track = player.currentTrack, let url = library.sourceURL(for: track) else { return }
             lyrics = await MetadataReader.lyrics(url: url)
             if lyrics == nil, router.playerPanel == .lyrics { router.playerPanel = .artwork }
         }

@@ -1,10 +1,10 @@
 import AVFoundation
 
 enum MetadataReader {
-    /// FLAC via our own parser (reliable ISRC/track numbers), everything else via AVFoundation.
+    /// FLAC and Ogg via our own parsers (reliable ISRC/track numbers), everything else via AVFoundation.
     /// Never throws; missing values stay nil and `Track.make` falls back to the file name.
     static func read(url: URL) async -> (metadata: ScannedMetadata, artwork: Data?) {
-        if url.pathExtension.lowercased() == "flac", let tags = FLACMetadataParser.read(url: url) {
+        if let tags = await ownTags(url: url) {
             var metadata = tags.metadata
             if metadata.duration == 0 { metadata.duration = await duration(of: AVURLAsset(url: url)) }
             return (metadata, tags.picture)
@@ -50,11 +50,18 @@ enum MetadataReader {
 }
 
 extension MetadataReader {
+    /// FLAC/Ogg tags, read on a GCD thread: a file that blocks (cloud placeholder) must not stall Swift's task pool.
+    static func ownTags(url: URL) async -> FLACTags? {
+        let ext = url.pathExtension.lowercased()
+        guard ext == "flac" || OggTags.extensions.contains(ext) else { return nil }
+        return await Blocking.run { ext == "flac" ? FLACMetadataParser.read(url: url) : OggTags.read(url: url) }
+    }
+
     /// Read on demand when a song starts, never stored in the index. Synced lyrics win over plain text;
     /// a „Song.lrc“ next to „Song.flac“ counts as well.
     static func lyrics(url: URL) async -> [LyricLine]? {
         var embedded: String?
-        if url.pathExtension.lowercased() == "flac", let tags = FLACMetadataParser.read(url: url) {
+        if let tags = await ownTags(url: url) {
             embedded = ["LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"].lazy.compactMap { tags.first($0) }.first
         } else {
             embedded = (try? await AVURLAsset(url: url).load(.lyrics)) ?? nil

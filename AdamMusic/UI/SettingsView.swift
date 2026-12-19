@@ -28,7 +28,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.addFolder")
                 // Own importer on its own row: two importers on one view would cancel each other out.
                 Button { pickFiles = true } label: { Label("Einzelne Dateien importieren", systemImage: "doc.badge.plus") }
-                    .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+                    .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio] + ["ogg", "oga", "opus"].compactMap { UTType(filenameExtension: $0) },
+                                 allowsMultipleSelection: true) { result in
                         if case .success(let urls) = result, !urls.isEmpty { Task { await library.importFiles(urls) } }
                     }
             } header: {
@@ -43,7 +44,11 @@ struct SettingsView: View {
                     HStack {
                         Label("Neu einlesen", systemImage: "arrow.clockwise")
                         Spacer()
-                        if library.isScanning { ProgressView() }
+                        if let progress = library.progress {
+                            Text(progress).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                                .accessibilityIdentifier("settings.progress")
+                        }
+                        if library.isScanning || library.isConverting { ProgressView() }
                     }
                 }
             }

@@ -1,9 +1,17 @@
 import AVFoundation
+import SFBAudioEngine
 
 /// Writes silent audio files. Used by tests and by the UI-test launch mode (`-uitest-library`).
 enum AudioFixture {
-    /// Format follows the extension: wav (PCM), m4a (AAC), flac.
+    /// Format follows the extension: wav (PCM), m4a (AAC), flac, ogg (Vorbis).
     static func writeSilence(to url: URL, seconds: Double, sampleRate: Double = 8000) throws {
+        if url.pathExtension.lowercased() == "ogg" { // Ogg Vorbis via SFBAudioEngine, from a temporary wav
+            let wav = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+            defer { try? FileManager.default.removeItem(at: wav) }
+            try writeSilence(to: wav, seconds: seconds, sampleRate: max(sampleRate, 44_100))
+            try AudioConverter.convert(wav, to: url)
+            return
+        }
         let settings: [String: Any]
         switch url.pathExtension.lowercased() {
         case "m4a":

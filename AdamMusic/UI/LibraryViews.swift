@@ -42,7 +42,16 @@ struct LibraryHomeView: View {
         }
         .navigationTitle("Bibliothek")
         .toolbar {
-            if library.isScanning { ToolbarItem(placement: .topBarTrailing) { ProgressView() } }
+            if library.isScanning || library.isConverting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 6) {
+                        if let progress = library.progress {
+                            Text(progress).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        ProgressView()
+                    }
+                }
+            }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
