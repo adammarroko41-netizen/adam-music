@@ -41,23 +41,23 @@ final class QueueSwipeUITests: XCTestCase {
         require(queueButton.waitForExistence(timeout: 10), "Warteschlangen-Knopf fehlt")
         queueButton.tap()
 
-        let one = app.staticTexts["upnext-1"]
+        let one = row("upnext-1")
         require(one.waitForExistence(timeout: 5), "upnext-1 fehlt")
         XCTAssertEqual(one.label, "Test Song 2")
-        XCTAssertEqual(app.staticTexts["upnext-2"].label, "Test Song 3")
-        XCTAssertEqual(app.staticTexts["upnext-3"].label, "Test Song 4")
-        XCTAssertFalse(app.staticTexts["upnext-4"].exists)
+        XCTAssertEqual(row("upnext-2").label, "Test Song 3")
+        XCTAssertEqual(row("upnext-3").label, "Test Song 4")
+        XCTAssertFalse(row("upnext-4").exists)
 
         // Tapping a song in „Als Nächstes“ plays it now; the one before it is skipped.
-        tapWhenReady(app.staticTexts["upnext-2"], "upnext-2 nicht antippbar")
-        require(waitUntilGone(app.staticTexts["upnext-2"]), "Antippen in „Als Nächstes“ spielt den Song nicht")
-        XCTAssertEqual(app.staticTexts["upnext-1"].label, "Test Song 4")
+        tapWhenReady(row("upnext-2"), "upnext-2 nicht antippbar")
+        require(waitUntilGone(row("upnext-2")), "Antippen in „Als Nächstes“ spielt den Song nicht")
+        XCTAssertEqual(row("upnext-1").label, "Test Song 4")
         // Same in „Aus …“: the second song there becomes the current one.
-        let upcoming = app.staticTexts["upcoming-2"]
+        let upcoming = row("upcoming-2")
         require(upcoming.waitForExistence(timeout: 5), "upcoming-2 fehlt")
         let target = upcoming.label
         tapWhenReady(upcoming, "upcoming-2 nicht antippbar")
-        require(app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier BEGINSWITH 'up'", target))
+        require(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND identifier BEGINSWITH 'up'", target))
             .firstMatch.waitForNonExistence(timeout: 5), "Antippen in „Aus …“ spielt den Song nicht")
 
         // ∞ and crossfade switch on and back off (settings persist across launches).
@@ -178,6 +178,9 @@ final class QueueSwipeUITests: XCTestCase {
         seconds.adjust(toNormalizedSliderPosition: 1)
         require(app.staticTexts["Dauer: 12 Sekunden"].waitForExistence(timeout: 5), "Dauer zeigt nicht 12 Sekunden")
     }
+
+    /// Queue rows are tappable, so they show up as buttons, not as static texts.
+    private func row(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier] }
 
     /// Taps the title area of the mini player, left of its buttons.
     private func openPlayer(from next: XCUIElement) {
