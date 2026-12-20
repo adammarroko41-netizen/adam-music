@@ -231,4 +231,15 @@ final class PlayerControllerTests: XCTestCase {
         player.play(ids: ids, startAt: 2, contextName: "Songs")
         XCTAssertEqual(library.userData.recentlyPlayed, [album, .playlist("own:1")])
     }
+
+    func testTapInQueueListsPlaysThatSong() {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.jumpToUpcoming(at: 2)
+        XCTAssertEqual(player.currentTrack?.id, ids[3])
+        XCTAssertTrue(player.isPlaying)
+        player.enqueue(ids[1])
+        player.jumpToUpNext(at: 0)
+        XCTAssertEqual(player.currentTrack?.id, ids[1])
+        XCTAssertTrue(player.queue.upNext.isEmpty)
+    }
 }

@@ -48,6 +48,18 @@ final class QueueSwipeUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["upnext-3"].label, "Test Song 4")
         XCTAssertFalse(app.staticTexts["upnext-4"].exists)
 
+        // Tapping a song in „Als Nächstes“ plays it now; the one before it is skipped.
+        tapWhenReady(app.staticTexts["upnext-2"], "upnext-2 nicht antippbar")
+        require(waitUntilGone(app.staticTexts["upnext-2"]), "Antippen in „Als Nächstes“ spielt den Song nicht")
+        XCTAssertEqual(app.staticTexts["upnext-1"].label, "Test Song 4")
+        // Same in „Aus …“: the second song there becomes the current one.
+        let upcoming = app.staticTexts["upcoming-2"]
+        require(upcoming.waitForExistence(timeout: 5), "upcoming-2 fehlt")
+        let target = upcoming.label
+        tapWhenReady(upcoming, "upcoming-2 nicht antippbar")
+        require(app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier BEGINSWITH 'up'", target))
+            .firstMatch.waitForNonExistence(timeout: 5), "Antippen in „Aus …“ spielt den Song nicht")
+
         // ∞ and crossfade switch on and back off (settings persist across launches).
         for id in ["autoplayButton", "crossfadeButton"] {
             let toggle = app.buttons[id]
@@ -135,9 +147,22 @@ final class QueueSwipeUITests: XCTestCase {
         require(app.buttons["recent.Unbekanntes Album"].waitForExistence(timeout: 10), "Zuletzt gespielt fehlt")
 
         tapWhenReady(app.buttons["Playlists"], "Playlists fehlt")
-        let mix = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Mix")).firstMatch
-        require(mix.waitForExistence(timeout: 5), "Playlist Mix fehlt")
+        let mix = app.buttons["playlist.Mix"]
+        require(mix.waitForExistence(timeout: 5), "Playlist-Kachel Mix fehlt")
         XCTAssertTrue(app.staticTexts["2 Songs"].exists, "Playlist Mix hat nicht 2 Songs")
+
+        // Play from the playlist, so „Zuletzt gespielt“ holds two tiles: Mix and the album.
+        mix.tap()
+        tapWhenReady(app.buttons["song.Test Song 1"], "Song 1 in Mix fehlt")
+        tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
+        tapWhenReady(app.navigationBars.buttons["Playlists"], "Zurück zu Playlists fehlt")
+        tapWhenReady(app.navigationBars.buttons["Bibliothek"], "Zurück zur Bibliothek fehlt")
+        // One tap on a tile opens exactly that playlist, one level deep – not every recent at once.
+        tapWhenReady(app.buttons["recent.Mix"], "Mix unter Zuletzt gespielt fehlt")
+        let mixBar = app.navigationBars["Mix"]
+        require(mixBar.waitForExistence(timeout: 5), "Kachel öffnet nicht die Playlist Mix")
+        require(mixBar.buttons["Bibliothek"].waitForExistence(timeout: 5), "Unter Mix liegen weitere Seiten gestapelt")
+        mixBar.buttons["Bibliothek"].tap()
 
         // Settings: folders, crossfade 1–12 s.
         app.tabBars.buttons["Einstellungen"].tap()

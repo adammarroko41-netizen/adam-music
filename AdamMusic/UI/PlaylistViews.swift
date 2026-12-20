@@ -5,24 +5,23 @@ struct PlaylistsView: View {
     @Environment(LibraryController.self) private var library
     @State private var showNew = false
     @State private var newName = ""
+    private let columns = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
 
     var body: some View {
-        List(library.playlists) { playlist in
-            NavigationLink { PlaylistDetailView(playlistID: playlist.id) } label: {
-                HStack(spacing: 12) {
-                    PlaylistCoverView(playlist: playlist).frame(width: 56, height: 56)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(playlist.name).lineLimit(1)
-                        HStack(spacing: 4) {
-                            Image(systemName: Self.icon(for: playlist.source)).font(.caption)
-                            Text("\(playlist.items.count) Songs")
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 20) {
+                ForEach(library.playlists) { playlist in
+                    NavigationLink { PlaylistDetailView(playlistID: playlist.id) } label: {
+                        Tile(title: playlist.name, subtitle: "\(playlist.items.count) Songs") {
+                            PlaylistCoverView(playlist: playlist, cornerRadius: 8)
                         }
-                        .font(.subheadline).foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("playlist.\(playlist.name)")
                 }
             }
+            .padding(16)
         }
-        .listStyle(.plain)
         .navigationTitle("Playlists")
         .toolbar {
             Button { newName = ""; showNew = true } label: { Image(systemName: "plus") }
@@ -40,15 +39,6 @@ struct PlaylistsView: View {
                 ContentUnavailableView("Keine Playlists", systemImage: "music.note.list",
                                        description: Text("Importiere dein SpotiFLAC-Backup oder erstelle eine eigene Playlist."))
             }
-        }
-    }
-
-    static func icon(for source: ResolvedPlaylist.Source) -> String {
-        switch source {
-        case .own: "music.note.list"
-        case .backup: "arrow.down.doc"
-        case .folder: "folder"
-        case .file: "doc.plaintext"
         }
     }
 }
@@ -176,6 +166,7 @@ struct PlaylistDetailView: View {
                 SongRow(track: track)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("song.\(track.title)")
             .songActions(track)
             .swipeActions(edge: .trailing) { removeButton(playlist, item, i) }
         } else {

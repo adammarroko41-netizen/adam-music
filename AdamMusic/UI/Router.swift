@@ -2,7 +2,7 @@ import SwiftUI
 import Observation
 
 enum AppTab: Hashable { case library, favorites, search, settings }
-enum LibraryRoute: Hashable { case album(String), artist(String) }
+enum LibraryRoute: Hashable { case album(String), artist(String), playlist(String) }
 
 /// App-wide navigation, so the „•••“ menu can jump to an album, an artist or the queue from anywhere.
 @MainActor
@@ -62,6 +62,8 @@ private struct LibraryRoutes: ViewModifier {
                 } else {
                     ContentUnavailableView("Album nicht gefunden", systemImage: "square.stack")
                 }
+            case .playlist(let id):
+                PlaylistDetailView(playlistID: id)
             case .artist(let id):
                 if let artist = library.index.artists.first(where: { $0.id == id }) {
                     SongList(tracks: artist.tracks, contextName: artist.name).navigationTitle(artist.name)

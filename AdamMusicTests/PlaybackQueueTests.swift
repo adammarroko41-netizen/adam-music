@@ -223,4 +223,27 @@ final class PlaybackQueueTests: XCTestCase {
         q.appendToContext([c])
         XCTAssertEqual(q.peekNext(), c)
     }
+
+    func testTapInContextJumpsThereAndKeepsUpNext() {
+        var q = queue([a, b, c, d])
+        q.enqueue(x)
+        q.jumpToUpcoming(at: 1)
+        XCTAssertEqual(q.current, c)
+        XCTAssertEqual(q.upcomingContext, [d])
+        XCTAssertEqual(q.upNext, [x])
+        XCTAssertEqual(q.advance(auto: true), x)
+        XCTAssertEqual(q.advance(auto: true), d)
+        q.jumpToUpcoming(at: 5)
+        XCTAssertEqual(q.current, d, "out of range changes nothing")
+    }
+
+    func testTapInUpNextSkipsTheOnesBefore() {
+        var q = queue([a, b])
+        q.enqueue(x); q.enqueue(y); q.enqueue(z)
+        q.jumpToUpNext(at: 1)
+        XCTAssertEqual(q.current, y)
+        XCTAssertEqual(q.upNext, [z])
+        XCTAssertEqual(q.back(elapsed: 0), .previous(a))
+        XCTAssertEqual(q.upNext, [y, z], "Zurück puts the song back like a normal skip")
+    }
 }

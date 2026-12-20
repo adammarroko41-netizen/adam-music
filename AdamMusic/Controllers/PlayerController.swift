@@ -119,6 +119,8 @@ final class PlayerController {
     func moveUpNext(from source: Int, to destination: Int) { queue.moveUpNext(from: source, to: destination) }
     func removeUpNext(at index: Int) { queue.removeUpNext(at: index) }
     func removeUpcoming(at offset: Int) { queue.removeUpcoming(at: offset) }
+    func jumpToUpNext(at index: Int) { queue.jumpToUpNext(at: index); loadCurrent(autoplay: true) }
+    func jumpToUpcoming(at offset: Int) { queue.jumpToUpcoming(at: offset); loadCurrent(autoplay: true) }
 
     /// ∞: when the queue runs dry, random songs from the library keep the music going.
     func setAutoplay(_ on: Bool) {

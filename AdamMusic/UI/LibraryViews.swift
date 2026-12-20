@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct LibraryHomeView: View {
     @Environment(LibraryController.self) private var library
+    @Environment(Router.self) private var router
     @State private var showImporter = false
     private let columns = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
 
@@ -67,12 +68,10 @@ struct LibraryHomeView: View {
             Section {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(items, id: \.id) { item in
-                        NavigationLink { item.destination } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ArtworkView(albumKey: item.albumKey, cornerRadius: 8)
-                                Text(item.title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
-                                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                        // A Button, not a NavigationLink: the grid is one List row, and SwiftUI fires
+                        // every NavigationLink in a row on a tap – that pushed all recents at once.
+                        Button { router.libraryPath.append(item.route) } label: {
+                            Tile(title: item.title, subtitle: item.subtitle) { item.cover }
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("recent.\(item.title)")
@@ -90,21 +89,20 @@ struct LibraryHomeView: View {
         let id: String
         let title: String
         let subtitle: String
-        let albumKey: String?
-        let destination: AnyView
+        let route: LibraryRoute
+        let cover: AnyView
     }
 
     private func resolve(_ item: RecentItem) -> Recent? {
         switch item {
         case .album(let key):
             guard let album = library.index.albums.first(where: { $0.id == key }) else { return nil }
-            return Recent(id: "a:" + key, title: album.title, subtitle: album.artist, albumKey: album.id,
-                          destination: AnyView(AlbumDetailView(album: album)))
+            return Recent(id: "a:" + key, title: album.title, subtitle: album.artist, route: .album(key),
+                          cover: AnyView(ArtworkView(albumKey: album.id, cornerRadius: 8)))
         case .playlist(let id):
             guard let playlist = library.playlists.first(where: { $0.id == id }) else { return nil }
-            let cover = playlist.playableIDs.first.flatMap(library.track(for:))?.albumKey
-            return Recent(id: "p:" + id, title: playlist.name, subtitle: "Playlist", albumKey: cover,
-                          destination: AnyView(PlaylistDetailView(playlistID: id)))
+            return Recent(id: "p:" + id, title: playlist.name, subtitle: "Playlist", route: .playlist(id),
+                          cover: AnyView(PlaylistCoverView(playlist: playlist, cornerRadius: 8)))
         }
     }
 }
@@ -118,11 +116,7 @@ struct AlbumsView: View {
             LazyVGrid(columns: columns, spacing: 20) {
                 ForEach(library.index.albums) { album in
                     NavigationLink { AlbumDetailView(album: album) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ArtworkView(albumKey: album.id, cornerRadius: 8)
-                            Text(album.title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
-                            Text(album.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                        Tile(title: album.title, subtitle: album.artist) { ArtworkView(albumKey: album.id, cornerRadius: 8) }
                     }
                     .buttonStyle(.plain)
                 }
@@ -253,6 +247,21 @@ struct SearchView: View {
             if !q.isEmpty && songs.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty {
                 ContentUnavailableView.search(text: query)
             }
+        }
+    }
+}
+
+/// Big cover with title and subtitle below, as under „Zuletzt gespielt“, in Alben and Playlists.
+struct Tile<Cover: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let cover: () -> Cover
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            cover()
+            Text(title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
+            Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }

@@ -36,6 +36,7 @@ struct QueueView: View {
                                 .accessibilityHidden(true)
                             title(for: id, identifier: "upnext-\(i + 1)")
                         }
+                        .tappable { player.jumpToUpNext(at: i) }
                         .listRowBackground(Color.clear)
                     }
                     .onMove { source, destination in
@@ -44,8 +45,10 @@ struct QueueView: View {
                     .onDelete { $0.sorted(by: >).forEach { player.removeUpNext(at: $0) } }
                 }
                 Section(player.contextName.isEmpty ? "Danach" : "Aus „\(player.contextName)“") {
-                    ForEach(Array(player.queue.upcomingContext.enumerated()), id: \.offset) { _, id in
-                        title(for: id, identifier: nil).listRowBackground(Color.clear)
+                    ForEach(Array(player.queue.upcomingContext.enumerated()), id: \.offset) { i, id in
+                        title(for: id, identifier: "upcoming-\(i + 1)")
+                            .tappable { player.jumpToUpcoming(at: i) }
+                            .listRowBackground(Color.clear)
                     }
                     .onDelete { $0.sorted(by: >).forEach { player.removeUpcoming(at: $0) } }
                 }
@@ -84,5 +87,16 @@ struct QueueView: View {
         }
         .accessibilityLabel(title)
         .accessibilityValue(on ? "an" : "aus")
+    }
+}
+
+private extension View {
+    /// Whole row plays the song on tap; swipe-to-delete and drag-to-move keep working.
+    func tappable(_ action: @escaping () -> Void) -> some View {
+        // A tap gesture, not a Button: a Button would merge the texts and hide their identifiers.
+        frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .accessibilityAddTraits(.isButton)
     }
 }

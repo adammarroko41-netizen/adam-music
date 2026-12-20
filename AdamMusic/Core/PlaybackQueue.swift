@@ -124,6 +124,24 @@ struct PlaybackQueue {
         upNext.remove(at: index)
     }
 
+    /// Tap in „Als Nächstes“: play that song now; the ones before it are skipped.
+    mutating func jumpToUpNext(at index: Int) {
+        guard upNext.indices.contains(index) else { return }
+        pushHistory()
+        current = upNext[index]
+        upNext.removeFirst(index + 1)
+        currentFromUpNext = true
+    }
+
+    /// Tap in „Aus …“: play that song of the context now; „Als Nächstes“ stays.
+    mutating func jumpToUpcoming(at offset: Int) {
+        guard let i = contextIndex, offset >= 0, context.indices.contains(i + 1 + offset) else { return }
+        pushHistory()
+        contextIndex = i + 1 + offset
+        current = context[i + 1 + offset]
+        currentFromUpNext = false
+    }
+
     /// `offset` counts within `upcomingContext`.
     mutating func removeUpcoming(at offset: Int) {
         guard let i = contextIndex else { return }
