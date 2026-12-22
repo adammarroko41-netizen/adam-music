@@ -29,3 +29,11 @@ Diese Punkte kann nur ein echtes iPhone prüfen. Bitte abhaken und Auffälliges 
 - [ ] Album oder Playlist abspielen → erscheint auf der Startseite unter „Zuletzt gespielt“
 - [ ] Songs → Auswählen → mehrere Songs antippen → zur Playlist hinzufügen → alle stehen in der Playlist
 - [ ] In SpotiFLAC eine Playlist als .m3u8 exportieren (landet im SpotiFLAC-Ordner) → in Adam Music erscheint eine Playlist mit dem Dateinamen (z. B. „mix“) und denselben Songs in derselben Reihenfolge
+- [ ] OGG-Song antippen, der noch nicht umgewandelt ist → kurzer Hinweis, dann spielt genau dieser Song
+- [ ] Song mitten im Lied, App ganz beenden und neu öffnen → derselbe Song und dieselbe Warteschlange stehen bereit
+- [ ] Importierte Playlist umbenennen → neuer Name bleibt auch nach App-Neustart und erneutem Einlesen
+- [ ] „•••“ → *Direkt danach spielen* → Song kommt als nächster
+- [ ] Songs sortieren (Titel/Künstler) und über die Buchstabenleiste rechts springen
+- [ ] Playlist löschen fragt vorher nach; ausgeblendete Playlists lassen sich in den Einstellungen wieder einblenden
+- [ ] Einstellungen → Sicherung speichern und wieder einspielen → Favoriten und Playlists sind da
+- [ ] Lautstärkebalken: beide Lautsprecher-Symbole auf gleicher Höhe wie der Balken
