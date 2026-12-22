@@ -27,6 +27,8 @@ jobs:
     needs: tests
     runs-on: macos-15
     timeout-minutes: 330
+    env:
+      ITERATIONS: ${{ inputs.iterations }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,9 +54,11 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build
+          REPEAT=()
+          if [ "$ITERATIONS" -gt 1 ]; then REPEAT=(-test-iterations "$ITERATIONS" -run-tests-until-failure); fi
           xcodebuild test -project AdamMusic.xcodeproj -scheme AdamMusic \
             -destination "id=$SIM_ID" -only-testing:"AdamMusicUITests/${{ matrix.test }}" \
-            -test-iterations "${{ inputs.iterations }}" -run-tests-until-failure \
+            "${REPEAT[@]}" \
             -resultBundlePath build/ui-stress.xcresult | tee build/raw.log | xcbeautify --renderer github-actions
       - name: Schrittzeiten
         if: always()
