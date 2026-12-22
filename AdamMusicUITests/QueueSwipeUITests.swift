@@ -226,10 +226,9 @@ final class QueueSwipeUITests: XCTestCase {
         let field = app.searchFields.firstMatch
         tapWhenReady(field, "Suchfeld fehlt")
         field.typeText("Test Song 2")
+        // The song keeps playing: the open keyboard covers the mini player.
         tapWhenReady(app.buttons["search.Test Song 2"], "Song 2 nicht gefunden")
-        tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
-        // The „x“ inside the field.
-        tapWhenReady(field.buttons.firstMatch, "Suchfeld lässt sich nicht leeren")
+        clear(field)
         let song = app.buttons["searched.Test Song 2"]
         require(song.waitForExistence(timeout: 5), "Song 2 fehlt unter Zuletzt gesucht")
 
@@ -240,7 +239,7 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(app.buttons["artistAlbum.Unbekanntes Album"], "Album auf der Künstlerseite fehlt")
         tapWhenReady(app.navigationBars.buttons["Test Artist"], "Album öffnet nicht genau eine Seite")
         tapWhenReady(app.navigationBars["Test Artist"].buttons.firstMatch, "Zurück zur Suche fehlt")
-        tapWhenReady(field.buttons.firstMatch, "Suchfeld lässt sich nicht leeren")
+        clear(field)
         let artist = app.buttons["searched.Test Artist"]
         require(artist.waitForExistence(timeout: 5), "Künstler fehlt unter Zuletzt gesucht")
         require(song.exists, "Song 2 ist aus Zuletzt gesucht verschwunden")
@@ -252,6 +251,13 @@ final class QueueSwipeUITests: XCTestCase {
         require(song.waitForNonExistence(timeout: 5), "Song 2 ist nach dem Entfernen noch da")
         tapWhenReady(app.buttons["clearSearched"], "Löschen fehlt")
         require(hint.waitForExistence(timeout: 5), "Nach dem Löschen ist die Liste nicht leer")
+    }
+
+    /// Taps the „x“ inside the search field.
+    private func clear(_ field: XCUIElement) {
+        let button = field.buttons.firstMatch
+        if !button.waitForExistence(timeout: 2) { field.tap() }
+        tapWhenReady(button, "Suchfeld lässt sich nicht leeren")
     }
 
     /// Taps the title area of the mini player, left of its buttons.
