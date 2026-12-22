@@ -101,7 +101,7 @@ final class QueueSwipeUITests: XCTestCase {
         // A full swipe enqueues at once; a partial one reveals the button.
         // A tap while the button is still sliding in only closes the row, so let it settle and retry the swipe.
         let queued = NSPredicate(format: "value BEGINSWITH %@", "In der Warteschlange")
-        let action = app.buttons["Als Nächstes"]
+        let action = app.buttons["Einreihen"]
         for _ in 0..<3 {
             row.swipeRight()
             let deadline = Date().addingTimeInterval(4)
@@ -181,6 +181,36 @@ final class QueueSwipeUITests: XCTestCase {
 
     /// Queue rows are tappable, so they show up as buttons, not as static texts.
     private func row(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier] }
+
+    /// Artist page with album covers, and deleting a playlist only after a question.
+    func testArtistAlbumsAndDeletingAPlaylistAsksFirst() {
+        app = XCUIApplication()
+        app.launchArguments = ["-uitest-library"]
+        app.launch()
+        require(app.buttons["Künstler"].waitForExistence(timeout: 20), "Künstler fehlt")
+        app.buttons["Künstler"].tap()
+        tapWhenReady(app.buttons["Test Artist"], "Künstler-Zeile fehlt")
+        tapWhenReady(app.buttons["artistAlbum.Unbekanntes Album"], "Album auf der Künstlerseite fehlt")
+        tapWhenReady(app.navigationBars.buttons["Test Artist"], "Album öffnet nicht genau eine Seite")
+        tapWhenReady(app.navigationBars.buttons["Künstler"], "Zurück zu Künstler fehlt")
+        tapWhenReady(app.navigationBars.buttons["Bibliothek"], "Zurück zur Bibliothek fehlt")
+
+        tapWhenReady(app.buttons["Playlists"], "Playlists fehlt")
+        tapWhenReady(app.buttons["Neue Playlist"], "Neue Playlist fehlt")
+        let name = app.alerts.textFields.firstMatch
+        require(name.waitForExistence(timeout: 5), "Namensfeld fehlt")
+        name.typeText("Weg")
+        tapWhenReady(app.alerts.buttons["Erstellen"], "Erstellen fehlt")
+        let tile = app.buttons["playlist.Weg"]
+        tapWhenReady(tile, "Playlist Weg fehlt")
+        tapWhenReady(app.buttons["Playlist-Optionen"], "Optionen fehlen")
+        require(app.buttons["Umbenennen"].waitForExistence(timeout: 5), "Umbenennen fehlt")
+        tapWhenReady(app.buttons["Löschen"], "Löschen fehlt")
+        let confirm = app.buttons["Playlist löschen"]
+        require(confirm.waitForExistence(timeout: 5), "Löschen fragt nicht nach")
+        confirm.firstMatch.tap()
+        require(tile.waitForNonExistence(timeout: 10), "Playlist ist nach dem Löschen noch da")
+    }
 
     /// Taps the title area of the mini player, left of its buttons.
     private func openPlayer(from next: XCUIElement) {

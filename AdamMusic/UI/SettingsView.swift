@@ -1,14 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The backup file (favourites and playlists) for the system's save dialog.
+private struct BackupFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
 /// Music folders (SpotiFLAC plus any number of others), the SpotiFLAC backup and playback settings.
 struct SettingsView: View {
-    private enum Pick { case spotiflac, extra, backup }
+    private enum Pick { case spotiflac, extra, backup, restore }
 
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
     @State private var pick: Pick?
     @State private var pickFiles = false
+    @State private var backupFile: BackupFile?
 
     /// Ogg is not always filed under „audio“ by iOS, so its extensions are named as well.
     private static let importTypes: [UTType] = [.audio] + OggPacketReader.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
@@ -55,6 +65,19 @@ struct SettingsView: View {
                 }
             }
 
+            let hidden = library.userData.hiddenFolders.sorted()
+            if !hidden.isEmpty {
+                Section("Ausgeblendete Playlists") {
+                    ForEach(hidden, id: \.self) { name in
+                        HStack {
+                            Text(name).lineLimit(1)
+                            Spacer()
+                            Button("Einblenden") { library.showFolder(name) }.buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+
             Section {
                 Toggle(isOn: Binding(get: { player.crossfade }, set: { player.setCrossfade($0) })) {
                     Label("Überblenden", systemImage: "circle.circle")
@@ -82,10 +105,25 @@ struct SettingsView: View {
             } footer: {
                 Text("Überblenden: Das Ende eines Songs geht fließend in den nächsten über. Endlos: Ist die Warteschlange leer, geht es mit Songs aus deiner Bibliothek weiter.")
             }
+
+            Section {
+                Button { backupFile = BackupFile(data: library.backupData()) } label: {
+                    Label("Sicherung speichern", systemImage: "externaldrive.badge.plus")
+                }
+                .fileExporter(isPresented: Binding(get: { backupFile != nil }, set: { if !$0 { backupFile = nil } }),
+                              document: backupFile, contentType: .json, defaultFilename: "Adam Music Sicherung") { result in
+                    if case .failure = result { library.message = "Die Sicherung konnte nicht gespeichert werden." }
+                }
+                Button { pick = .restore } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
+            } header: {
+                Text("Favoriten und Playlists sichern")
+            } footer: {
+                Text("Speichere die Datei außerhalb der App, z. B. in iCloud Drive. Beim Einlesen kommt nur dazu, was fehlt. Songs und eigene Playlist-Bilder sind nicht enthalten.")
+            }
         }
         .navigationTitle("Einstellungen")
         .fileImporter(isPresented: Binding(get: { pick != nil }, set: { if !$0 { pick = nil } }),
-                      allowedContentTypes: pick == .backup ? [.zip] : [.folder]) { result in
+                      allowedContentTypes: pick == .backup ? [.zip] : pick == .restore ? [.json] : [.folder]) { result in
             let mode = pick
             guard case .success(let url) = result else { return }
             Task {
@@ -93,6 +131,7 @@ struct SettingsView: View {
                 case .spotiflac: await library.setFolder(url)
                 case .extra: await library.addFolder(url)
                 case .backup: await library.importBackup(from: url)
+                case .restore: library.restoreBackup(from: url)
                 case nil: break
                 }
             }

@@ -24,6 +24,12 @@ struct LibraryIndex {
     let byID: [SongID: Track]
     let albums: [Album]
     let artists: [Artist]
+    /// Position and first letter of every song by title and by artist, for sorting and the A–Z bar.
+    let sortKeys: [SongID: SortKey]
+    struct SortKey {
+        let title: Int, titleLetter: String
+        var artist = 0, artistLetter = "#"
+    }
     private let byTitleArtist: [String: [Track]]
     private let searchKeys: [SongID: String]
 
@@ -37,10 +43,19 @@ struct LibraryIndex {
 
         let keyed = chosen.values.map { track in
             (key: Normalizer.norm(track.title) + "\u{1}" + Normalizer.norm(track.artist) + "\u{1}" + track.id.rawValue,
-             track: track)
+             artist: Normalizer.norm(track.artist), track: track)
         }
-        let sorted = keyed.sorted { $0.key < $1.key }.map(\.track)
+        .sorted { $0.key < $1.key }
+        let sorted = keyed.map(\.track)
         tracks = sorted
+        var order: [SongID: SortKey] = [:]
+        for (i, entry) in keyed.enumerated() { order[entry.track.id] = SortKey(title: i, titleLetter: Self.letter(entry.key)) }
+        for (i, entry) in keyed.enumerated().sorted(by: { ($0.element.artist, $0.offset) < ($1.element.artist, $1.offset) })
+            .map(\.element).enumerated() {
+            order[entry.track.id]?.artist = i
+            order[entry.track.id]?.artistLetter = Self.letter(entry.artist)
+        }
+        sortKeys = order
 
         albums = Dictionary(grouping: sorted, by: \.albumKey).map { key, group in
             let ordered = group.sorted {
@@ -60,6 +75,12 @@ struct LibraryIndex {
         var keys: [SongID: String] = [:]
         for t in sorted { keys[t.id] = Normalizer.norm(t.title + " " + t.artist + " " + t.album) }
         searchKeys = keys
+    }
+
+    /// A–Z, everything else „#“. Expects normalised text.
+    static func letter(_ text: String) -> String {
+        guard let first = text.first, ("a"..."z").contains(first) else { return "#" }
+        return first.uppercased()
     }
 
     func search(_ query: String) -> [Track] {

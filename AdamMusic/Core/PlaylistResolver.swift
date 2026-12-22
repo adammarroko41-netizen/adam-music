@@ -13,13 +13,25 @@ struct PlaylistItem: Hashable {
 struct ResolvedPlaylist: Identifiable, Hashable {
     enum Source: Hashable { case own(UUID), backup, folder, file }
     let id: String
-    let name: String
+    /// Shown name; may be changed in the app.
+    fileprivate(set) var name: String
+    /// Name from SpotiFLAC. Everything stored for the playlist hangs on this one.
+    let originalName: String
     let source: Source
     let items: [PlaylistItem]
+
+    init(id: String, name: String, source: Source, items: [PlaylistItem]) {
+        self.id = id
+        self.name = name
+        originalName = name
+        self.source = source
+        self.items = items
+    }
+
     var playableIDs: [SongID] { items.compactMap(\.songID) }
 
     /// Stable across imports and restarts (unlike the backup's position): additions and pictures hang on it.
-    var key: String { Self.key(source: source, name: name) }
+    var key: String { Self.key(source: source, name: originalName) }
 
     static func key(source: Source, name: String) -> String {
         switch source {
@@ -50,7 +62,7 @@ enum PlaylistResolver {
 
     static func resolve(own: [OwnPlaylist], imported: [ImportedPlaylist], folders: [FolderPlaylist],
                         files: [M3UPlaylist] = [], fileIDs: [String: SongID] = [:],
-                        additions: [String: [SongID]] = [:],
+                        additions: [String: [SongID]] = [:], names: [String: String] = [:],
                         index: LibraryIndex) -> [ResolvedPlaylist] {
         /// Songs added in the app go after the imported ones.
         func withAdditions(_ items: [PlaylistItem], _ source: ResolvedPlaylist.Source, _ name: String) -> [PlaylistItem] {
@@ -95,6 +107,7 @@ enum PlaylistResolver {
             result.append(ResolvedPlaylist(id: "file:\(playlist.name)", name: playlist.name, source: .file,
                                            items: withAdditions(items, .file, playlist.name)))
         }
+        for i in result.indices { result[i].name = names[result[i].key] ?? result[i].name }
         return result
     }
 

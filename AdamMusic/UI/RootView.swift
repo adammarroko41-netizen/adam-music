@@ -44,7 +44,11 @@ struct RootView: View {
         }
         .task { await library.rescan() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await library.rescan() } }
+            if phase == .active { Task { await library.rescan() } } else { player.savePlayback() }
+        }
+        // iOS stops the conversion when the screen locks, so keep it on until all songs are ready.
+        .onChange(of: library.isConverting, initial: true) { _, converting in
+            UIApplication.shared.isIdleTimerDisabled = converting
         }
     }
 }

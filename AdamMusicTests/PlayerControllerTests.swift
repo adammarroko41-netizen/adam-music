@@ -242,4 +242,55 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(player.currentTrack?.id, ids[1])
         XCTAssertTrue(player.queue.upNext.isEmpty)
     }
+
+    func testRestartContinuesAtTheSamePlace() throws {
+        let suite = "restart-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = PlayerController(library: library, defaults: defaults)
+        first.play(ids: ids, startAt: 1, contextName: "Mix")
+        first.enqueue(ids[3])
+        first.pause()
+        first.seek(to: 12)
+        first.savePlayback()
+
+        let reopened = PlayerController(library: LibraryController(store: library.store, localRoot: library.localRoot), defaults: defaults)
+        XCTAssertEqual(reopened.queue.current, ids[1])
+        XCTAssertEqual(reopened.queue.upNext, [ids[3]])
+        XCTAssertEqual(reopened.contextName, "Mix")
+        XCTAssertEqual(reopened.elapsed, 12)
+        XCTAssertFalse(reopened.isPlaying, "nach dem Start erst auf Wiedergabe warten")
+        reopened.resume()
+        XCTAssertTrue(reopened.isPlaying)
+        XCTAssertEqual(reopened.queue.current, ids[1])
+        XCTAssertEqual(reopened.elapsed, 12)
+        reopened.pause()
+    }
+
+    func testUnconvertedOggIsConvertedAndPlayedInsteadOfSkipped() async throws {
+        let ogg = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "vorbis-mono", withExtension: "ogg"))
+        try FileManager.default.copyItem(at: ogg, to: library.localRoot.appendingPathComponent("Alt - Band.ogg"))
+        await library.rescan()
+        let song = try XCTUnwrap(library.index.tracks.first { $0.relativePath == "Alt - Band.ogg" })
+        try FileManager.default.removeItem(at: try XCTUnwrap(library.url(for: song)))
+        XCTAssertTrue(library.needsConversion(song))
+
+        player.play(ids: [song.id, ids[0]], startAt: 0, contextName: "Songs")
+        XCTAssertEqual(player.queue.current, song.id, "nicht übersprungen")
+        XCTAssertEqual(player.toast, "OGG wird umgewandelt …")
+        player.pause()  // stays on the 1.5 s song
+        let deadline = Date().addingTimeInterval(20)
+        while library.needsConversion(song), Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNotNil(library.url(for: song))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(player.queue.current, song.id)
+        XCTAssertFalse(player.isPlaying, "Pause während des Umwandelns bleibt")
+    }
+
+    func testPlayNextComesFirst() {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.enqueue(ids[2])
+        player.playNext(ids[3])
+        XCTAssertEqual(player.queue.upNext, [ids[3], ids[2]])
+    }
 }

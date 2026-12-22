@@ -23,7 +23,11 @@ enum OggConverter {
     /// Converted, or tried and failed: either way there is nothing left to do for this file.
     static func isDone(_ converted: URL) -> Bool {
         FileManager.default.fileExists(atPath: converted.path)
-            || FileManager.default.fileExists(atPath: failureMarker(for: converted).path)
+            || hasFailed(converted)
+    }
+
+    static func hasFailed(_ converted: URL) -> Bool {
+        FileManager.default.fileExists(atPath: failureMarker(for: converted).path)
     }
 
     /// Removes converted copies (and markers) of files that are no longer in the library.

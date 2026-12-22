@@ -49,6 +49,7 @@ struct PlaylistDetailView: View {
     @Environment(PlayerController.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var renaming = false
+    @State private var confirmDelete = false
     @State private var newName = ""
     @State private var pickPhoto = false
     @State private var photo: PhotosPickerItem?
@@ -71,16 +72,11 @@ struct PlaylistDetailView: View {
     @ViewBuilder
     private func content(_ playlist: ResolvedPlaylist) -> some View {
         List {
-            Button { pickPhoto = true } label: {
-                PlaylistCoverView(playlist: playlist, cornerRadius: 10)
-                    .frame(width: 230, height: 230)
-                    .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.plain)
-            .listRowSeparator(.hidden)
-            .accessibilityLabel("Playlist-Bild ändern")
-            .accessibilityIdentifier("playlist.cover")
+            PlaylistCoverView(playlist: playlist, cornerRadius: 10)
+                .frame(width: 230, height: 230)
+                .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
+                .frame(maxWidth: .infinity)
+                .listRowSeparator(.hidden)
             PlayShuffleButtons(ids: playlist.playableIDs, contextName: playlist.name, source: .playlist(playlist.id))
                 .listRowSeparator(.hidden)
             ForEach(Array(playlist.items.enumerated()), id: \.offset) { i, item in
@@ -98,6 +94,7 @@ struct PlaylistDetailView: View {
             // Rows carry a context menu, which takes the long press; reordering needs edit mode.
             if ownID(playlist) != nil { EditButton() }
             Menu {
+                Button { newName = playlist.name; renaming = true } label: { Label("Umbenennen", systemImage: "pencil") }
                 Button { pickPhoto = true } label: {
                     Label(library.hasCustomCover(playlist.key) ? "Anderes Bild wählen" : "Bild auswählen", systemImage: "photo")
                 }
@@ -108,14 +105,13 @@ struct PlaylistDetailView: View {
                 }
                 Divider()
                 switch playlist.source {
-                case .own(let id):
-                    Button { newName = playlist.name; renaming = true } label: { Label("Umbenennen", systemImage: "pencil") }
-                    Button(role: .destructive) { library.deletePlaylist(id); dismiss() } label: {
+                case .own:
+                    Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Löschen", systemImage: "trash")
                     }
                 case .folder, .file:
-                    Button { library.hideFolder(playlist.name); dismiss() } label: {
-                        Label("Ordner ausblenden", systemImage: "eye.slash")
+                    Button { library.hideFolder(playlist.originalName); dismiss() } label: {
+                        Label("Playlist ausblenden", systemImage: "eye.slash")
                     }
                 case .backup:
                     Text("Aus dem SpotiFLAC-Backup. Eigene Songs kommen über „Zu Playlist hinzufügen“ dazu und bleiben beim nächsten Import erhalten.")
@@ -140,7 +136,17 @@ struct PlaylistDetailView: View {
         .alert("Umbenennen", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Abbrechen", role: .cancel) {}
-            Button("Sichern") { if let id = ownID(playlist) { library.renamePlaylist(id, to: newName) } }
+            if playlist.name != playlist.originalName {
+                Button("Ursprünglicher Name") { library.rename(playlist, to: playlist.originalName) }
+            }
+            Button("Sichern") { library.rename(playlist, to: newName) }
+        }
+        .confirmationDialog("„\(playlist.name)“ löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Playlist löschen", role: .destructive) {
+                if let id = ownID(playlist) { library.deletePlaylist(id); dismiss() }
+            }
+        } message: {
+            Text("Die Songs selbst bleiben in der Bibliothek.")
         }
     }
 

@@ -21,6 +21,7 @@ final class AudioEngine {
     private let players = [AVPlayer(), AVPlayer()]
     private var active = 0
     private var player: AVPlayer { players[active] }
+    var hasItem: Bool { player.currentItem != nil }
     private var fadingOut: AVPlayer?
     private var fadeTimer: Timer?
     private var fadeStep = 0

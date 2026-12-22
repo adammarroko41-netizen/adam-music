@@ -131,6 +131,15 @@ struct AlbumDetailView: View {
     let album: Album
     @Environment(PlayerController.self) private var player
 
+    @ViewBuilder
+    private func number(_ track: Track) -> some View {
+        if player.queue.current == track.id {
+            Image(systemName: "waveform").foregroundStyle(.tint).accessibilityLabel("Läuft gerade")
+        } else {
+            Text(track.trackNumber.map { "\($0)" } ?? "–").foregroundStyle(.secondary)
+        }
+    }
+
     var body: some View {
         List {
             VStack(spacing: 8) {
@@ -146,7 +155,7 @@ struct AlbumDetailView: View {
             ForEach(Array(album.tracks.enumerated()), id: \.element.id) { i, track in
                 Button { player.play(ids: album.tracks.map(\.id), startAt: i, contextName: album.title, source: .album(album.id)) } label: {
                     HStack(spacing: 16) {
-                        Text(track.trackNumber.map { "\($0)" } ?? "–").foregroundStyle(.secondary).frame(width: 24)
+                        number(track).frame(width: 24)
                         Text(track.title).lineLimit(1)
                         Spacer()
                     }
@@ -167,12 +176,22 @@ struct ArtistsView: View {
 
     var body: some View {
         List(library.index.artists) { artist in
-            NavigationLink(artist.name) {
-                SongList(tracks: artist.tracks, contextName: artist.name).navigationTitle(artist.name)
-            }
+            NavigationLink(artist.name) { ArtistDetailView(artist: artist) }
         }
         .listStyle(.plain)
         .navigationTitle("Künstler")
+    }
+}
+
+/// Albums on top, all songs below.
+struct ArtistDetailView: View {
+    let artist: Artist
+    @Environment(LibraryController.self) private var library
+
+    var body: some View {
+        let keys = Set(artist.tracks.map(\.albumKey))
+        SongList(tracks: artist.tracks, contextName: artist.name, albums: library.index.albums.filter { keys.contains($0.id) })
+            .navigationTitle(artist.name)
     }
 }
 
@@ -180,7 +199,7 @@ struct FavoritesView: View {
     @Environment(LibraryController.self) private var library
 
     var body: some View {
-        SongList(tracks: library.favorites, contextName: "Favoriten")
+        SongList(tracks: library.favorites, contextName: "Favoriten", hasOwnOrder: true)
             .overlay {
                 if library.favorites.isEmpty {
                     ContentUnavailableView("Noch keine Favoriten", systemImage: "star",
@@ -206,9 +225,7 @@ struct SearchView: View {
             if !artists.isEmpty {
                 Section("Künstler") {
                     ForEach(artists) { artist in
-                        NavigationLink(artist.name) {
-                            SongList(tracks: artist.tracks, contextName: artist.name).navigationTitle(artist.name)
-                        }
+                        NavigationLink(artist.name) { ArtistDetailView(artist: artist) }
                     }
                 }
             }

@@ -66,4 +66,14 @@ final class LibraryIndexTests: XCTestCase {
         XCTAssertEqual(index.candidates(title: "GAMMA", artist: "artist").map(\.id), [t.id])
         XCTAssertTrue(index.candidates(title: "Gamma", artist: "Nobody").isEmpty)
     }
+
+    func testSortingAndLetters() {
+        let index = LibraryIndex(files: [makeTrack("zebra"), makeTrack("Über"), makeTrack("99 Luft"), makeTrack("apfel"), makeTrack("Ampel")])
+        let sorted = SongSort.title.sorted(index.tracks.reversed(), by: index.sortKeys)
+        XCTAssertEqual(sorted.map(\.title), ["99 Luft", "Ampel", "apfel", "Über", "zebra"])
+        let letters = SongSort.title.letters(sorted, by: index.sortKeys)
+        XCTAssertEqual(letters.map(\.letter), ["#", "A", "U", "Z"])
+        XCTAssertEqual(letters[1].song, sorted[1].id)
+        XCTAssertTrue(SongSort.added.letters(sorted, by: index.sortKeys).isEmpty)
+    }
 }

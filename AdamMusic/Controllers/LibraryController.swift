@@ -145,20 +145,64 @@ final class LibraryController {
         let pending = files.filter { track in
             track.modified != .distantPast && convertedURL(for: track).map { !OggConverter.isDone($0) } == true
         }
+        for track in files where convertedURL(for: track).map({ OggConverter.hasFailed($0) }) == true { markFailed(track) }
         var durations: [String: Double] = [:]
         for (i, track) in pending.enumerated() {
-            guard let source = sourceURL(for: track), let target = convertedURL(for: track) else { continue }
+            // The player may have converted it in the meantime.
+            guard needsConversion(track) else { continue }
             progress = "OGG umwandeln \(i + 1) / \(pending.count)"
-            let seconds = await Blocking.run { () -> Double? in
+            if let seconds = await convert(track), track.duration == 0 {
+                durations[track.root.rawValue + "/" + track.relativePath] = seconds
+            }
+        }
+        applyDurations(durations)
+    }
+
+    /// An Ogg song that is here but has no playable copy yet.
+    func needsConversion(_ track: Track) -> Bool {
+        guard track.modified != .distantPast, let target = convertedURL(for: track) else { return false }
+        return !OggConverter.isDone(target) && sourceURL(for: track) != nil
+    }
+
+    /// For the player: this song now, ahead of all others.
+    func convertNow(_ track: Track) async {
+        guard needsConversion(track) else { return }
+        if let seconds = await convert(track), track.duration == 0 {
+            applyDurations([track.root.rawValue + "/" + track.relativePath: seconds])
+        }
+    }
+
+    @ObservationIgnored private var conversions: [URL: Task<Double?, Never>] = [:]
+
+    /// One conversion per file, however many ask for it.
+    private func convert(_ track: Track) async -> Double? {
+        guard let source = sourceURL(for: track), let target = convertedURL(for: track) else { return nil }
+        if let running = conversions[target] { return await running.value }
+        let task = Task {
+            await Blocking.run { () -> Double? in
                 do { return try OggConverter.convert(source, to: target) } catch {
                     try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                     FileManager.default.createFile(atPath: OggConverter.failureMarker(for: target).path, contents: nil)
                     return nil
                 }
             }
-            if let seconds, track.duration == 0 { durations[track.root.rawValue + "/" + track.relativePath] = seconds }
         }
-        // Vorbis length is only known after decoding.
+        conversions[target] = task
+        let seconds = await task.value
+        conversions[target] = nil
+        if seconds == nil { markFailed(track) }
+        return seconds
+    }
+
+    /// Only if the library really uses this file; the same song may also exist as FLAC.
+    private func markFailed(_ track: Track) {
+        if let used = index.byID[track.id], used.root == track.root, used.relativePath == track.relativePath {
+            unplayable.insert(track.id)
+        }
+    }
+
+    /// Vorbis length is only known after decoding.
+    private func applyDurations(_ durations: [String: Double]) {
         guard !durations.isEmpty else { return }
         for i in files.indices {
             if let seconds = durations[files[i].root.rawValue + "/" + files[i].relativePath] { files[i].duration = seconds }
@@ -301,6 +345,15 @@ final class LibraryController {
         editPlaylist(id) { $0.name = trimmed }
     }
 
+    /// Any playlist. Those from SpotiFLAC keep their file name; only the shown name changes.
+    func rename(_ playlist: ResolvedPlaylist, to name: String) {
+        if case .own(let id) = playlist.source { return renamePlaylist(id, to: name) }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        userData.playlistNames[playlist.key] = trimmed == playlist.originalName ? nil : trimmed
+        changed()
+    }
+
     func deletePlaylist(_ id: UUID) {
         userData.ownPlaylists.removeAll { $0.id == id }
         let key = ResolvedPlaylist.key(source: .own(id), name: "")
@@ -393,6 +446,30 @@ final class LibraryController {
         changed()
     }
 
+    func showFolder(_ name: String) {
+        userData.hiddenFolders.remove(name)
+        changed()
+    }
+
+    // MARK: Backup of favourites and playlists
+
+    func backupData() -> Data { (try? JSONEncoder().encode(userData.forBackup)) ?? Data() }
+
+    func restoreBackup(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // `UserData` reads any JSON object, so ask for a field only a real backup has.
+        struct Probe: Decodable { let ownPlaylists: [OwnPlaylist] }
+        guard let raw = try? Data(contentsOf: url), (try? JSONDecoder().decode(Probe.self, from: raw)) != nil,
+              let backup = try? JSONDecoder().decode(UserData.self, from: raw) else {
+            message = "Das ist keine Sicherung von Adam Music."
+            return
+        }
+        userData.merge(backup)
+        changed()
+        message = "Sicherung eingelesen: \(backup.favorites.count) Favoriten, \(backup.ownPlaylists.count) eigene Playlists."
+    }
+
     func markUnplayable(_ id: SongID) { unplayable.insert(id) }
 
     private func extraRoot(_ kind: RootKind) -> URL? {
@@ -422,7 +499,7 @@ final class LibraryController {
             files: playlistFiles.filter { !userData.hiddenFolders.contains($0.name) },
             fileIDs: Dictionary(files.map { (M3UPlaylist.fileKey(($0.relativePath as NSString).lastPathComponent), $0.id) },
                                 uniquingKeysWith: { first, _ in first }),
-            additions: userData.playlistAdditions,
+            additions: userData.playlistAdditions, names: userData.playlistNames,
             index: index)
     }
 }

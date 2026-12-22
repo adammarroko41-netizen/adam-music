@@ -35,6 +35,28 @@ struct UserData: Codable, Equatable {
     var playlistAdditions: [String: [SongID]] = [:]
     /// Playlists (by key) with an own picture from the photo library; the picture itself is a file (PlaylistCoverStore).
     var customCovers: Set<String> = []
+    /// Own names for playlists that come from SpotiFLAC, by `ResolvedPlaylist.key`.
+    var playlistNames: [String: String] = [:]
+
+    /// What a backup file holds: no folder permissions (only valid on this iPhone) and no pictures.
+    var forBackup: UserData {
+        var copy = self
+        copy.folderBookmark = nil
+        copy.extraFolders = []
+        copy.recentlyPlayed = []
+        copy.customCovers = []
+        return copy
+    }
+
+    /// Adds what a backup holds and this library lacks; never removes or overwrites anything.
+    mutating func merge(_ other: UserData) {
+        favorites.merge(other.favorites) { mine, _ in mine }
+        ownPlaylists += other.ownPlaylists.filter { list in !ownPlaylists.contains { $0.id == list.id } }
+        importedPlaylists += other.importedPlaylists.filter { list in !importedPlaylists.contains { $0.name == list.name } }
+        hiddenFolders.formUnion(other.hiddenFolders)
+        playlistAdditions.merge(other.playlistAdditions) { mine, theirs in mine + theirs.filter { !mine.contains($0) } }
+        playlistNames.merge(other.playlistNames) { mine, _ in mine }
+    }
 }
 
 extension UserData {
@@ -52,6 +74,7 @@ extension UserData {
         recentlyPlayed = try c.decodeIfPresent([RecentItem].self, forKey: .recentlyPlayed) ?? []
         playlistAdditions = try c.decodeIfPresent([String: [SongID]].self, forKey: .playlistAdditions) ?? [:]
         customCovers = try c.decodeIfPresent(Set<String>.self, forKey: .customCovers) ?? []
+        playlistNames = try c.decodeIfPresent([String: String].self, forKey: .playlistNames) ?? [:]
     }
 }
 
@@ -62,7 +85,13 @@ struct IndexCache: Codable, Equatable {
     var playlistFiles: [M3UPlaylist] = []
 }
 
-/// Two JSON files, written atomically. A user-data file that cannot be read is moved aside,
+/// What was playing, so the app continues there after a restart.
+struct PlaybackState: Codable {
+    var queue: PlaybackQueue
+    var contextName: String
+}
+
+/// Three JSON files, written atomically. A user-data file that cannot be read is moved aside,
 /// never overwritten, so favourites and playlists are not lost to a bad write or a bug.
 final class Store {
     let directory: URL
@@ -95,6 +124,14 @@ final class Store {
               let cache = try? JSONDecoder().decode(IndexCache.self, from: raw) else { return IndexCache() }
         return cache
     }
+
+    private var playbackURL: URL { directory.appendingPathComponent("playback.json") }
+
+    func loadPlayback() -> PlaybackState? {
+        (try? Data(contentsOf: playbackURL)).flatMap { try? JSONDecoder().decode(PlaybackState.self, from: $0) }
+    }
+
+    func save(_ playback: PlaybackState) throws { try write(playback, to: playbackURL) }
 
     func save(_ index: IndexCache) throws { try write(index, to: indexURL) }
 

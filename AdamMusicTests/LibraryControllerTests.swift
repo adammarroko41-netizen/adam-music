@@ -292,4 +292,52 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertFalse(library.hasCustomCover(key))
         XCTAssertFalse(FileManager.default.fileExists(atPath: PlaylistCoverStore.fileURL(for: key, in: library.coverDirectory).path))
     }
+
+    func testImportedPlaylistCanBeRenamedAndKeepsItsSongs() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let chill = try XCTUnwrap(library.playlists.first)
+        let songC = try XCTUnwrap(library.index.tracks.first { $0.title == "Song C" }).id
+        library.add([songC], to: chill)
+        library.rename(chill, to: "  Abends ")
+
+        let reopened = makeController()
+        await reopened.rescan()
+        let renamed = try XCTUnwrap(reopened.playlists.first)
+        XCTAssertEqual(renamed.name, "Abends")
+        XCTAssertEqual(renamed.originalName, "Chill")
+        XCTAssertEqual(renamed.id, chill.id)
+        XCTAssertEqual(renamed.items.map(\.title), ["Song A", "Song B", "Song C"])
+
+        // Hiding and showing works with the real folder name.
+        reopened.hideFolder(renamed.originalName)
+        XCTAssertTrue(reopened.playlists.isEmpty)
+        reopened.showFolder("Chill")
+        XCTAssertEqual(reopened.playlists.map(\.name), ["Abends"])
+        reopened.rename(try XCTUnwrap(reopened.playlists.first), to: "Chill")
+        XCTAssertTrue(reopened.userData.playlistNames.isEmpty)
+    }
+
+    func testBackupBringsFavoritesAndPlaylistsBack() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let song = library.index.tracks[0].id
+        library.toggleFavorite(song)
+        library.add(song, to: library.createPlaylist(name: "Mix"))
+        let file = base.appendingPathComponent("Sicherung.json")
+        try library.backupData().write(to: file)
+
+        let fresh = LibraryController(store: Store(directory: base.appendingPathComponent("Neu")), localRoot: base.appendingPathComponent("Local"))
+        let own = fresh.createPlaylist(name: "Schon da")
+        fresh.restoreBackup(from: file)
+        fresh.restoreBackup(from: file)
+        XCTAssertTrue(fresh.isFavorite(song))
+        XCTAssertEqual(fresh.userData.ownPlaylists.map(\.name), ["Schon da", "Mix"], "zweimal einlesen verdoppelt nichts")
+        XCTAssertEqual(fresh.userData.ownPlaylists.first?.id, own)
+        XCTAssertNil(fresh.userData.folderBookmark)
+
+        try Data("{}".utf8).write(to: file)
+        fresh.restoreBackup(from: file)
+        XCTAssertEqual(fresh.message, "Das ist keine Sicherung von Adam Music.")
+    }
 }

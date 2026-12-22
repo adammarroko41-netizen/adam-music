@@ -66,7 +66,7 @@ private struct LibraryRoutes: ViewModifier {
                 PlaylistDetailView(playlistID: id)
             case .artist(let id):
                 if let artist = library.index.artists.first(where: { $0.id == id }) {
-                    SongList(tracks: artist.tracks, contextName: artist.name).navigationTitle(artist.name)
+                    ArtistDetailView(artist: artist)
                 } else {
                     ContentUnavailableView("Künstler nicht gefunden", systemImage: "music.mic")
                 }

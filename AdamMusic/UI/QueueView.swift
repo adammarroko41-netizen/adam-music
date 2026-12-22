@@ -26,7 +26,7 @@ struct QueueView: View {
                 .accessibilityIdentifier("crossfadeButton")
             }
             List {
-                Section("Als Nächstes") {
+                if !player.queue.upNext.isEmpty { Section("Als Nächstes") {
                     ForEach(Array(player.queue.upNext.enumerated()), id: \.offset) { i, id in
                         HStack(spacing: 10) {
                             Text("\(i + 1)")
@@ -43,7 +43,7 @@ struct QueueView: View {
                         if let from = source.first { player.moveUpNext(from: from, to: destination) }
                     }
                     .onDelete { $0.sorted(by: >).forEach { player.removeUpNext(at: $0) } }
-                }
+                } }
                 Section(player.contextName.isEmpty ? "Danach" : "Aus „\(player.contextName)“") {
                     ForEach(Array(player.queue.upcomingContext.enumerated()), id: \.offset) { i, id in
                         title(for: id, identifier: "upcoming-\(i + 1)")

@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class PlayerController {
-    private(set) var queue = PlaybackQueue()
+    private(set) var queue = PlaybackQueue() { didSet { queueChanged() } }
     private(set) var isPlaying = false
     private(set) var elapsed: Double = 0
     private(set) var duration: Double = 0
@@ -14,6 +14,10 @@ final class PlayerController {
     /// Bumped on every enqueue; drives the haptic feedback.
     private(set) var enqueueCount = 0
     var toast: String?
+    /// Restored after a restart, but the audio is only loaded on „Wiedergabe“.
+    @ObservationIgnored private var needsLoad = false
+    @ObservationIgnored private var queueChangePending = false
+    @ObservationIgnored private var savedElapsed = 0.0
 
     @ObservationIgnored var now: () -> Date = Date.init
     @ObservationIgnored private let library: LibraryController
@@ -49,6 +53,42 @@ final class PlayerController {
             next: { [weak self] in self?.next() },
             previous: { [weak self] in self?.previous() },
             seek: { [weak self] seconds in self?.seek(to: seconds) }))
+        restorePlayback()
+    }
+
+    // MARK: Continue after a restart
+
+    private func restorePlayback() {
+        guard let saved = library.store.loadPlayback(), let id = saved.queue.current,
+              let track = library.track(for: id) else { return }
+        queue = saved.queue
+        contextName = saved.contextName
+        duration = track.duration
+        elapsed = defaults.double(forKey: "elapsed")
+        savedElapsed = elapsed
+        needsLoad = true
+    }
+
+    func savePlayback() {
+        saveElapsed()
+        try? library.store.save(PlaybackState(queue: queue, contextName: contextName))
+    }
+
+    private func saveElapsed() {
+        savedElapsed = elapsed
+        defaults.set(elapsed, forKey: "elapsed")
+    }
+
+    /// Several changes in a row are handled once: save, and get an Ogg song that comes next ready in time.
+    private func queueChanged() {
+        guard !queueChangePending else { return }
+        queueChangePending = true
+        Task { [weak self] in
+            guard let self else { return }
+            queueChangePending = false
+            savePlayback()
+            if let next = queue.peekNext().flatMap({ library.track(for: $0) }) { await library.convertNow(next) }
+        }
     }
 
     var currentTrack: Track? { queue.current.flatMap { library.track(for: $0) } }
@@ -74,12 +114,26 @@ final class PlayerController {
         }
     }
 
+    /// Right after the current song, before everything already queued.
+    func playNext(_ id: SongID) {
+        guard queue.current != nil else { return enqueue(id) }
+        queue.playNext(id)
+        enqueueCount += 1
+        toast = "Spielt direkt danach"
+    }
+
     func togglePlayPause() { isPlaying ? pause() : resume() }
 
     func resume() {
         guard queue.current != nil else { return }
         if sleepTimer.isExpired(at: now()) { sleepTimer.cancel() }
         engine.masterVolume = 1
+        if needsLoad {
+            let id = queue.current, position = elapsed
+            loadCurrent(autoplay: true)
+            if queue.current == id { seek(to: position) }
+            return
+        }
         engine.play()
         setPlaying(true)
     }
@@ -87,6 +141,7 @@ final class PlayerController {
     func pause() {
         engine.pause()
         setPlaying(false)
+        saveElapsed()
     }
 
     func next() {
@@ -105,6 +160,7 @@ final class PlayerController {
     func seek(to seconds: Double) {
         engine.seek(to: seconds)
         elapsed = seconds
+        saveElapsed()
         refreshNowPlaying()
     }
 
@@ -177,6 +233,7 @@ final class PlayerController {
     /// Called every 0.5 s while playing: progress, preloading of the next song, sleep timer.
     func tick(_ seconds: Double) {
         elapsed = seconds
+        if abs(elapsed - savedElapsed) >= 5 { saveElapsed() }
         if duration > 0, duration - seconds < 10 {
             engine.prepareNext(url: queue.peekNext().flatMap { url(for: $0) })
         }
@@ -191,7 +248,9 @@ final class PlayerController {
     }
 
     private func loadCurrent(autoplay: Bool) {
+        needsLoad = false
         var attempts = 0
+        var skipped: String?
         // One full pass at most: with repeat-all every song would otherwise come round forever.
         let limit = queue.upNext.count + queue.context.count + 1
         while let id = queue.current, attempts < limit {
@@ -201,8 +260,14 @@ final class PlayerController {
                 duration = library.track(for: id)?.duration ?? 0
                 setPlaying(autoplay)
                 topUpAutoplay()
+                if let skipped { toast = "„\(skipped)“ ist nicht abspielbar" }
                 return
             }
+            if !library.unplayable.contains(id), let track = library.track(for: id), library.needsConversion(track) {
+                waitForConversion(of: track, autoplay: autoplay)
+                return
+            }
+            if skipped == nil { skipped = library.track(for: id)?.title }
             attempts += 1
             queue.advance(auto: false)
         }
@@ -213,6 +278,21 @@ final class PlayerController {
         duration = 0
         isPlaying = false
         nowPlaying?.clear()
+    }
+
+    /// The tapped Ogg song has no playable copy yet: convert it first, then play it – never another song instead.
+    private func waitForConversion(of track: Track, autoplay: Bool) {
+        engine.stop()
+        elapsed = 0
+        duration = track.duration
+        setPlaying(autoplay)
+        toast = "OGG wird umgewandelt …"
+        Task { [weak self] in
+            await self?.library.convertNow(track)
+            // Another song may have been chosen or loaded meanwhile; „Pause“ while waiting stays paused.
+            guard let self, queue.current == track.id, !engine.hasItem else { return }
+            loadCurrent(autoplay: isPlaying)
+        }
     }
 
     private func handleEnded() {

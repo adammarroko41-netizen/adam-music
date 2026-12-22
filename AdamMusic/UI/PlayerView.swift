@@ -269,11 +269,16 @@ struct VolumeBar: View {
     }
 }
 
+/// MPVolumeView puts its slider at the top; centred it lines up with the speaker icons.
+private final class CenteredVolumeView: MPVolumeView {
+    override func volumeSliderRect(forBounds bounds: CGRect) -> CGRect { bounds }
+}
+
 struct VolumeSlider: UIViewRepresentable {
     let tint: UIColor
 
     func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
+        let view = CenteredVolumeView(frame: .zero)
         // Invisible but large thumb: the bar looks like Apple Music and stays easy to grab.
         view.setVolumeThumbImage(UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in }, for: .normal)
         paint(view)

@@ -41,6 +41,9 @@ struct SongMenuSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("menu.addToPlaylist")
+                    action("Direkt danach spielen", "text.line.first.and.arrowtriangle.forward", id: "menu.playNext") {
+                        player.playNext(track.id)
+                    }
                     action("Zur Warteschlange hinzufügen", "text.line.last.and.arrowtriangle.forward", id: "menu.enqueue") {
                         player.enqueue(track.id)
                     }

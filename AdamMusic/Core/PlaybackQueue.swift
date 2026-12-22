@@ -5,7 +5,12 @@ enum BackResult: Equatable { case restart, previous(SongID) }
 
 /// The whole queue logic: a context (album, playlist, list) plus a FIFO „Als Nächstes“ list
 /// filled by swipe-right. Pure value type, no AVFoundation.
-struct PlaybackQueue {
+struct PlaybackQueue: Codable {
+    /// Saved across restarts. Without the history: „Zurück“ then follows the context.
+    private enum CodingKeys: String, CodingKey {
+        case context, originalContext, contextIndex, upNext, current, currentFromUpNext, isShuffled, repeatMode
+    }
+
     struct HistoryEntry: Equatable {
         let id: SongID
         let contextIndex: Int?
@@ -32,7 +37,8 @@ struct PlaybackQueue {
 
     mutating func play(context newContext: [SongID], startAt index: Int) {
         guard newContext.indices.contains(index) else { return }
-        pushHistory()
+        // „Zurück“ stays within the new list; old entries point into the previous one.
+        history = []
         originalContext = newContext
         context = newContext
         contextIndex = index
@@ -47,6 +53,9 @@ struct PlaybackQueue {
         upNext.append(id)
         return upNext.count
     }
+
+    /// Before everything already queued.
+    mutating func playNext(_ id: SongID) { upNext.insert(id, at: 0) }
 
     @discardableResult
     mutating func advance(auto: Bool) -> SongID? {
@@ -91,12 +100,19 @@ struct PlaybackQueue {
     }
 
     mutating func back(elapsed: TimeInterval) -> BackResult {
-        guard elapsed <= 3, let previous = history.popLast() else { return .restart }
+        guard elapsed <= 3, let previous = history.popLast() ?? predecessor else { return .restart }
         if currentFromUpNext, let current { upNext.insert(current, at: 0) }
         current = previous.id
         contextIndex = previous.contextIndex
         currentFromUpNext = previous.fromUpNext
         return .previous(previous.id)
+    }
+
+    /// The song above in the list, e.g. when an album was started at song 5.
+    private var predecessor: HistoryEntry? {
+        guard let i = contextIndex else { return nil }
+        let index = currentFromUpNext ? i : i - 1
+        return context.indices.contains(index) ? HistoryEntry(id: context[index], contextIndex: index) : nil
     }
 
     mutating func setShuffle(_ on: Bool) {

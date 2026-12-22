@@ -246,4 +246,40 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertEqual(q.back(elapsed: 0), .previous(a))
         XCTAssertEqual(q.upNext, [y, z], "Zurück puts the song back like a normal skip")
     }
+
+    func testBackGoesToTheSongAboveWhenStartedInTheMiddle() {
+        var q = queue([a, b, c, d], at: 2)
+        XCTAssertEqual(q.back(elapsed: 0), .previous(b))
+        XCTAssertEqual(q.back(elapsed: 0), .previous(a))
+        XCTAssertEqual(q.back(elapsed: 0), .restart)
+        XCTAssertEqual(q.advance(auto: false), b)
+    }
+
+    func testBackNeverLeavesTheNewList() {
+        var q = queue([a, b])
+        q.play(context: [x, y, z], startAt: 1)
+        XCTAssertEqual(q.back(elapsed: 0), .previous(x))
+        XCTAssertEqual(q.upcomingContext, [y, z])
+    }
+
+    func testPlayNextGoesBeforeEverythingQueued() {
+        var q = queue([a, b])
+        q.enqueue(x)
+        q.playNext(y)
+        XCTAssertEqual(q.upNext, [y, x])
+    }
+
+    func testQueueSurvivesSaving() throws {
+        var q = queue([a, b, c])
+        q.repeatMode = .all
+        q.enqueue(x); q.enqueue(y)
+        q.advance(auto: false)  // x
+        var restored = try JSONDecoder().decode(PlaybackQueue.self, from: JSONEncoder().encode(q))
+        XCTAssertEqual(restored.current, x)
+        XCTAssertEqual(restored.upNext, [y])
+        XCTAssertEqual(restored.upcomingContext, [b, c])
+        XCTAssertEqual(restored.repeatMode, .all)
+        XCTAssertEqual(restored.back(elapsed: 0), .previous(a))
+        XCTAssertEqual(restored.upNext, [x, y])
+    }
 }
