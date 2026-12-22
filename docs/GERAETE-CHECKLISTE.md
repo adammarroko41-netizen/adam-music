@@ -27,5 +27,6 @@ Diese Punkte kann nur ein echtes iPhone prüfen. Bitte abhaken und Auffälliges 
 - [ ] Einstellungen → Einzelne Dateien importieren → Songs erscheinen
 - [ ] Einstellungen → Überblenden an, Dauer auf 12 s → Übergang ist deutlich länger als bei 1 s
 - [ ] Album oder Playlist abspielen → erscheint auf der Startseite unter „Zuletzt gespielt“
+- [ ] Suche: Song, Album und Künstler antippen → stehen danach unter „Zuletzt gesucht“, auch nach App-Neustart; Wischen nach links und „Löschen“ entfernen sie
 - [ ] Songs → Auswählen → mehrere Songs antippen → zur Playlist hinzufügen → alle stehen in der Playlist
 - [ ] In SpotiFLAC eine Playlist als .m3u8 exportieren (landet im SpotiFLAC-Ordner) → in Adam Music erscheint eine Playlist mit dem Dateinamen (z. B. „mix“) und denselben Songs in derselben Reihenfolge

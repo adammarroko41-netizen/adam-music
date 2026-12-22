@@ -164,6 +164,25 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertEqual(makeController().userData.recentlyPlayed.first, .album("a5"))
     }
 
+    func testRecentlySearchedKeepsTwentyWithoutDuplicatesAndCanBeRemoved() {
+        let library = makeController()
+        for i in 0..<25 { library.noteSearched(.album("a\(i)")) }
+        let song = SearchItem.song(SongID(rawValue: "isrc:A"))
+        library.noteSearched(song)
+        library.noteSearched(.artist("x"))
+        library.noteSearched(.playlist("own:1"))
+        library.noteSearched(song)
+        XCTAssertEqual(library.userData.recentlySearched.count, 20)
+        XCTAssertEqual(Array(library.userData.recentlySearched.prefix(4)), [song, .playlist("own:1"), .artist("x"), .album("a24")])
+        XCTAssertEqual(makeController().userData.recentlySearched, library.userData.recentlySearched, "bleibt nach Neustart")
+        XCTAssertTrue(library.userData.forBackup.recentlySearched.isEmpty)
+
+        library.removeSearched(song)
+        XCTAssertEqual(makeController().userData.recentlySearched.first, .playlist("own:1"))
+        library.clearSearched()
+        XCTAssertTrue(makeController().userData.recentlySearched.isEmpty)
+    }
+
     func testSingleFilesAreCopiedIntoTheAppWithoutClobbering() async throws {
         let library = makeController()
         let outside = base.appendingPathComponent("Downloads", isDirectory: true)

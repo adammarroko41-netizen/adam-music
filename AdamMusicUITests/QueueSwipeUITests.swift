@@ -212,6 +212,48 @@ final class QueueSwipeUITests: XCTestCase {
         require(tile.waitForNonExistence(timeout: 10), "Playlist ist nach dem Löschen noch da")
     }
 
+    /// What was tapped in the search is listed there, newest first, and can be removed.
+    func testSearchRemembersWhatWasTapped() {
+        app = XCUIApplication()
+        app.launchArguments = ["-uitest-library"]
+        app.launch()
+        let tab = app.tabBars.buttons["Suche"]
+        require(tab.waitForExistence(timeout: 20), "Suche-Tab fehlt")
+        tab.tap()
+        let hint = app.staticTexts["Noch nichts gesucht"]
+        require(hint.waitForExistence(timeout: 10), "Hinweis in der leeren Suche fehlt")
+
+        let field = app.searchFields.firstMatch
+        tapWhenReady(field, "Suchfeld fehlt")
+        field.typeText("Test Song 2")
+        tapWhenReady(app.buttons["search.Test Song 2"], "Song 2 nicht gefunden")
+        tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
+        // The „x“ inside the field.
+        tapWhenReady(field.buttons.firstMatch, "Suchfeld lässt sich nicht leeren")
+        let song = app.buttons["searched.Test Song 2"]
+        require(song.waitForExistence(timeout: 5), "Song 2 fehlt unter Zuletzt gesucht")
+
+        tapWhenReady(field, "Suchfeld nicht antippbar")
+        field.typeText("Artist")
+        tapWhenReady(app.buttons["Test Artist"], "Künstler nicht gefunden")
+        // Pages below still open one at a time and do not count as searched.
+        tapWhenReady(app.buttons["artistAlbum.Unbekanntes Album"], "Album auf der Künstlerseite fehlt")
+        tapWhenReady(app.navigationBars.buttons["Test Artist"], "Album öffnet nicht genau eine Seite")
+        tapWhenReady(app.navigationBars["Test Artist"].buttons.firstMatch, "Zurück zur Suche fehlt")
+        tapWhenReady(field.buttons.firstMatch, "Suchfeld lässt sich nicht leeren")
+        let artist = app.buttons["searched.Test Artist"]
+        require(artist.waitForExistence(timeout: 5), "Künstler fehlt unter Zuletzt gesucht")
+        require(song.exists, "Song 2 ist aus Zuletzt gesucht verschwunden")
+        XCTAssertLessThan(artist.frame.minY, song.frame.minY, "Das Neueste steht nicht oben")
+        XCTAssertFalse(app.buttons["searched.Unbekanntes Album"].exists)
+
+        song.swipeLeft()
+        tapWhenReady(app.buttons["Entfernen"], "Entfernen fehlt nach dem Wischen")
+        require(song.waitForNonExistence(timeout: 5), "Song 2 ist nach dem Entfernen noch da")
+        tapWhenReady(app.buttons["clearSearched"], "Löschen fehlt")
+        require(hint.waitForExistence(timeout: 5), "Nach dem Löschen ist die Liste nicht leer")
+    }
+
     /// Taps the title area of the mini player, left of its buttons.
     private func openPlayer(from next: XCUIElement) {
         let ready = NSPredicate(format: "exists == true AND hittable == true")

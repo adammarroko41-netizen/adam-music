@@ -16,7 +16,7 @@ struct RootView: View {
             NavigationStack { FavoritesView() }
                 .tabItem { Label("Favoriten", systemImage: "star.fill") }
                 .tag(AppTab.favorites)
-            NavigationStack { SearchView() }
+            NavigationStack(path: $router.searchPath) { SearchView().libraryRoutes() }
                 .tabItem { Label("Suche", systemImage: "magnifyingglass") }
                 .tag(AppTab.search)
             NavigationStack { SettingsView() }

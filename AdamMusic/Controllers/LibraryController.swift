@@ -304,6 +304,24 @@ final class LibraryController {
         persist()
     }
 
+    /// Newest first, each entry once, at most 20.
+    func noteSearched(_ item: SearchItem) {
+        var recent = userData.recentlySearched.filter { $0 != item }
+        recent.insert(item, at: 0)
+        userData.recentlySearched = Array(recent.prefix(20))
+        persist()
+    }
+
+    func removeSearched(_ item: SearchItem) {
+        userData.recentlySearched.removeAll { $0 == item }
+        persist()
+    }
+
+    func clearSearched() {
+        userData.recentlySearched = []
+        persist()
+    }
+
     func importBackup(from url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }

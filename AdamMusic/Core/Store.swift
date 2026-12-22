@@ -20,6 +20,14 @@ enum RecentItem: Codable, Hashable {
     case playlist(String)
 }
 
+/// Something tapped in the search, shown under „Zuletzt gesucht“.
+enum SearchItem: Codable, Hashable {
+    case song(SongID)
+    case album(String)
+    case artist(String)
+    case playlist(String)
+}
+
 struct UserData: Codable, Equatable {
     var version = 1
     var favorites: [SongID: Date] = [:]
@@ -30,6 +38,8 @@ struct UserData: Codable, Equatable {
     var extraFolders: [MusicFolder] = []
     /// Newest first.
     var recentlyPlayed: [RecentItem] = []
+    /// Newest first.
+    var recentlySearched: [SearchItem] = []
     /// Songs added in the app to playlists that come from SpotiFLAC (backup, folder, .m3u8), by `ResolvedPlaylist.key`.
     /// Kept apart from the import, so a new import never loses them.
     var playlistAdditions: [String: [SongID]] = [:]
@@ -44,6 +54,7 @@ struct UserData: Codable, Equatable {
         copy.folderBookmark = nil
         copy.extraFolders = []
         copy.recentlyPlayed = []
+        copy.recentlySearched = []
         copy.customCovers = []
         return copy
     }
@@ -72,6 +83,7 @@ extension UserData {
         folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
         extraFolders = try c.decodeIfPresent([MusicFolder].self, forKey: .extraFolders) ?? []
         recentlyPlayed = try c.decodeIfPresent([RecentItem].self, forKey: .recentlyPlayed) ?? []
+        recentlySearched = try c.decodeIfPresent([SearchItem].self, forKey: .recentlySearched) ?? []
         playlistAdditions = try c.decodeIfPresent([String: [SongID]].self, forKey: .playlistAdditions) ?? [:]
         customCovers = try c.decodeIfPresent(Set<String>.self, forKey: .customCovers) ?? []
         playlistNames = try c.decodeIfPresent([String: String].self, forKey: .playlistNames) ?? [:]

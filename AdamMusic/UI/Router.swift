@@ -10,6 +10,7 @@ enum LibraryRoute: Hashable { case album(String), artist(String), playlist(Strin
 final class Router {
     var tab = AppTab.library
     var libraryPath: [LibraryRoute] = []
+    var searchPath: [LibraryRoute] = []
     var showPlayer = false
     var playerPanel = PlayerPanel.artwork
     /// Song whose „•••“ menu is open.
