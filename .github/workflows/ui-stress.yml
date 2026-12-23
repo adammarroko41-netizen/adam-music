@@ -8,9 +8,31 @@ on:
         default: "30"
 
 jobs:
+  # One Mac per UI test: each test still repeats the full number of times, but they run side by side.
+  tests:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.find.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          list=$(awk '/class .*: XCTestCase/ { for (i = 1; i < NF; i++) if ($i == "class") c = $(i + 1); sub(":", "", c) }
+                      /func test/ { t = $0; sub(/.*func /, "", t); sub(/\(.*/, "", t); print c "/" t }' AdamMusicUITests/*.swift | jq -Rnc '[inputs]')
+          echo "$list"
+          [ "$list" != "[]" ]
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
   ui-stress:
+    needs: tests
     runs-on: macos-15
     timeout-minutes: 330
+    env:
+      ITERATIONS: ${{ inputs.iterations }}
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(needs.tests.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -32,9 +54,11 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build
+          REPEAT=()
+          if [ "$ITERATIONS" -gt 1 ]; then REPEAT=(-test-iterations "$ITERATIONS" -run-tests-until-failure); fi
           xcodebuild test -project AdamMusic.xcodeproj -scheme AdamMusic \
-            -destination "id=$SIM_ID" -only-testing:AdamMusicUITests \
-            -test-iterations "${{ inputs.iterations }}" -run-tests-until-failure \
+            -destination "id=$SIM_ID" -only-testing:"AdamMusicUITests/${{ matrix.test }}" \
+            "${REPEAT[@]}" \
             -resultBundlePath build/ui-stress.xcresult | tee build/raw.log | xcbeautify --renderer github-actions
       - name: Schrittzeiten
         if: always()
@@ -45,5 +69,5 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-stress-results
+          name: ui-stress-results-${{ strategy.job-index }}
           path: build/*.xcresult
