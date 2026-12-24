@@ -11,7 +11,11 @@ struct PlaylistItem: Hashable {
 }
 
 struct ResolvedPlaylist: Identifiable, Hashable {
-    enum Source: Hashable { case own(UUID), backup, folder, file }
+    enum Source: Hashable { 
+        case own(UUID), backup, folder, file
+        /// Made by the app: every Dolby Atmos song.
+        case atmos
+    }
     let id: String
     /// Shown name; may be changed in the app.
     fileprivate(set) var name: String
@@ -39,6 +43,7 @@ struct ResolvedPlaylist: Identifiable, Hashable {
         case .backup: "backup:" + Normalizer.norm(name)
         case .folder: "folder:" + Normalizer.norm(name)
         case .file: "file:" + Normalizer.norm(name)
+        case .atmos: "auto:atmos"
         }
     }
 }
@@ -106,6 +111,11 @@ enum PlaylistResolver {
             }
             result.append(ResolvedPlaylist(id: "file:\(playlist.name)", name: playlist.name, source: .file,
                                            items: withAdditions(items, .file, playlist.name)))
+        }
+        let atmos = index.tracks.filter(\.isAtmos)
+        if !atmos.isEmpty {
+            result.insert(ResolvedPlaylist(id: "auto:atmos", name: "Dolby Atmos", source: .atmos,
+                                           items: atmos.map { item(for: $0.id, in: index) }), at: 0)
         }
         for i in result.indices { result[i].name = names[result[i].key] ?? result[i].name }
         return result

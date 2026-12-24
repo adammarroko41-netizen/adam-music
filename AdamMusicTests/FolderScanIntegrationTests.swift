@@ -64,6 +64,19 @@ final class FolderScanIntegrationTests: XCTestCase {
         XCTAssertEqual(reread.first { $0.relativePath.hasSuffix(".m4a") }?.title, "Song B")
     }
 
+    func testSongsReadBeforeQualityExistedGetItOnceAndKeepTheRest() async throws {
+        var old = await scan()
+        for i in old.indices {
+            old[i].quality = nil
+            old[i].duration = 77
+        }
+        let updated = await scan(cache: old)
+        XCTAssertTrue(updated.allSatisfy { $0.quality != nil && $0.duration == 77 })
+        XCTAssertEqual(updated.first { $0.relativePath.hasSuffix(".flac") }?.quality?.codec, "FLAC")
+        XCTAssertEqual(updated.first { $0.relativePath.hasSuffix(".m4a") }?.quality?.codec, "AAC")
+        XCTAssertEqual(updated.first { $0.relativePath.hasSuffix(".wav") }?.quality?.label, "WAV 16 Bit / 8 kHz")
+    }
+
     func testStableHashIsDeterministic() {
         XCTAssertEqual(ArtworkCache.stableHash("aa|al"), ArtworkCache.stableHash("aa|al"))
         XCTAssertNotEqual(ArtworkCache.stableHash("aa|al"), ArtworkCache.stableHash("aa|am"))

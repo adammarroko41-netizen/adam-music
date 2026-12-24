@@ -21,6 +21,8 @@ struct FolderPlaylist: Hashable {
 /// Derived, read-only views of the scanned files. Rebuilt whenever files change.
 struct LibraryIndex {
     let tracks: [Track]
+    /// Albums with the newest files first, for the start screen.
+    let newestAlbums: [Album]
     let byID: [SongID: Track]
     let albums: [Album]
     let artists: [Artist]
@@ -66,6 +68,10 @@ struct LibraryIndex {
         }
         .sorted { (Normalizer.norm($0.title), $0.id) < (Normalizer.norm($1.title), $1.id) }
 
+        newestAlbums = Array(albums.map { (album: $0, added: $0.tracks.map(\.created).max() ?? .distantPast) }
+            .sorted { ($1.added, $0.album.id) < ($0.added, $1.album.id) }
+            .map(\.album).prefix(12))
+
         artists = Dictionary(grouping: sorted) { Normalizer.norm($0.primaryArtist) }
             .map { key, group in Artist(id: key, name: group[0].primaryArtist, tracks: group) }
             .sorted { $0.id < $1.id }
@@ -86,7 +92,10 @@ struct LibraryIndex {
     func search(_ query: String) -> [Track] {
         let q = Normalizer.norm(query)
         guard !q.isEmpty else { return [] }
-        return tracks.filter { searchKeys[$0.id]?.contains(q) == true }
+        let hits = tracks.filter { Normalizer.matches(searchKeys[$0.id] ?? "", q) }
+        // Songs that hold the words exactly as typed come first.
+        let exact = hits.filter { searchKeys[$0.id]?.contains(q) == true }
+        return exact + hits.filter { searchKeys[$0.id]?.contains(q) != true }
     }
 
     func candidates(title: String, artist: String) -> [Track] {

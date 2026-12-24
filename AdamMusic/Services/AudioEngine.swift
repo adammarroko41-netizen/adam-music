@@ -36,6 +36,8 @@ final class AudioEngine {
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        // Lets iOS play Dolby Atmos and 5.1 as spatial audio where the headphones or speakers can.
+        try? AVAudioSession.sharedInstance().setSupportsMultichannelContent(true)
         players.forEach { $0.automaticallyWaitsToMinimizeStalling = false }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in

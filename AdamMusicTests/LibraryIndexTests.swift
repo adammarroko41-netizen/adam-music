@@ -60,6 +60,22 @@ final class LibraryIndexTests: XCTestCase {
         XCTAssertTrue(index.search("   ").isEmpty)
     }
 
+    func testSearchFindsWordsInAnyOrderExactHitsFirst() {
+        let song = makeTrack("Rafat Rafat", "Cotneus", album: "Single")
+        let mixed = makeTrack("A Cotneus Song", "Rafat", album: "Single")
+        let index = LibraryIndex(files: [song, mixed, makeTrack("Rafat", "Someone")])
+        XCTAssertEqual(Set(index.search("Cotneus Rafat").map(\.id)), [song.id, mixed.id])
+        XCTAssertEqual(index.search("rafat cotneus").first?.id, song.id)
+        XCTAssertTrue(index.search("Cotneus Xyz").isEmpty)
+    }
+
+    func testNewestAlbumsFirstAtMostTwelve() {
+        let files = (1...15).map { makeTrack("S\($0)", album: "Album \($0)", created: TimeInterval($0)) }
+        let titles = LibraryIndex(files: files + [makeTrack("Neu", album: "Album 1", created: 99)]).newestAlbums.map(\.title)
+        XCTAssertEqual(titles.count, 12)
+        XCTAssertEqual(Array(titles.prefix(3)), ["Album 1", "Album 15", "Album 14"])
+    }
+
     func testCandidatesUseTitleAndPrimaryArtist() {
         let t = makeTrack("Gamma", "Artist feat. Guest")
         let index = LibraryIndex(files: [t])

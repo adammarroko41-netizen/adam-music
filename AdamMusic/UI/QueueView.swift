@@ -7,15 +7,6 @@ struct QueueView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
-                toggle("Zufall", systemImage: "shuffle", on: player.queue.isShuffled) {
-                    player.setShuffle(!player.queue.isShuffled)
-                }
-                .accessibilityIdentifier("shuffleButton")
-                toggle("Wiederholen", systemImage: player.queue.repeatMode == .one ? "repeat.1" : "repeat",
-                       on: player.queue.repeatMode != .off) {
-                    player.cycleRepeat()
-                }
-                .accessibilityIdentifier("repeatButton")
                 toggle("Endlos", systemImage: "infinity", on: player.autoplay) {
                     player.setAutoplay(!player.autoplay)
                 }
@@ -75,11 +66,11 @@ struct QueueView: View {
         }
     }
 
-    /// Apple-Music-style pill: white when on, translucent when off.
+    /// Apple-Music-style pill: white when on, translucent when off. Shuffle and repeat sit next to the play button.
     private func toggle(_ title: String, systemImage: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(on ? .black : .white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)

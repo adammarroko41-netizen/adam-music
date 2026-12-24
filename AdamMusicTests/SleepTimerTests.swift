@@ -15,8 +15,30 @@ final class SleepTimerTests: XCTestCase {
         }
     }
 
+    func testAnyTimeFromOneToThreeHundredMinutes() {
+        for minutes in [1, 7, 20, 90, 300] {
+            var timer = SleepTimer()
+            XCTAssertTrue(timer.start(minutes: minutes, now: t0))
+            XCTAssertEqual(timer.remaining(at: t0), TimeInterval(minutes * 60))
+        }
+    }
+
+    func testEndOfSongAndTimeReplaceEachOther() {
+        var timer = SleepTimer()
+        timer.start(minutes: 15, now: t0)
+        timer.startAtEndOfSong()
+        XCTAssertTrue(timer.isActive)
+        XCTAssertNil(timer.remaining(at: t0))
+        XCTAssertFalse(timer.isExpired(at: t0.addingTimeInterval(10_000)))
+        timer.start(minutes: 15, now: t0)
+        XCTAssertFalse(timer.atEndOfSong)
+        timer.startAtEndOfSong()
+        timer.cancel()
+        XCTAssertFalse(timer.isActive)
+    }
+
     func testOtherDurationsAreRejected() {
-        for minutes in [0, -15, 10, 20, 90] {
+        for minutes in [0, -15, 301, 9999] {
             var timer = SleepTimer()
             XCTAssertFalse(timer.start(minutes: minutes, now: t0))
             XCTAssertFalse(timer.isActive)
@@ -48,7 +70,7 @@ final class SleepTimerTests: XCTestCase {
     func testInvalidStartKeepsRunningTimer() {
         var timer = SleepTimer()
         timer.start(minutes: 30, now: t0)
-        timer.start(minutes: 7, now: t0)
+        timer.start(minutes: 0, now: t0)
         XCTAssertEqual(timer.remaining(at: t0), 30 * 60)
     }
 }

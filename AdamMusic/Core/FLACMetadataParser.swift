@@ -5,6 +5,7 @@ struct FLACTags: Equatable {
     var comments: [String: [String]] = [:]
     var picture: Data?
     var duration: Double = 0
+    var quality: AudioQuality?
 
     func first(_ key: String) -> String? { comments[key.uppercased()]?.first }
     func joined(_ key: String) -> String? { comments[key.uppercased()].map { $0.joined(separator: ", ") } }
@@ -15,7 +16,13 @@ struct FLACTags: Equatable {
                         album: first("ALBUM"),
                         trackNumber: Self.leadingInt(first("TRACKNUMBER")),
                         discNumber: Self.leadingInt(first("DISCNUMBER")),
-                        isrc: first("ISRC"), duration: duration)
+                        isrc: first("ISRC"), duration: duration,
+                        year: Self.year(first("DATE") ?? first("YEAR") ?? first("ORIGINALDATE")), quality: quality)
+    }
+
+    /// "2024-05-17" → 2024
+    static func year(_ s: String?) -> Int? {
+        s.flatMap { Int($0.trimmingCharacters(in: .whitespaces).prefix(4)) }.flatMap { (1000...9999).contains($0) ? $0 : nil }
     }
 
     /// "3/12" → 3
@@ -53,6 +60,7 @@ enum FLACMetadataParser {
                 let bytes = [UInt8](body)
                 if type == 0 {
                     tags.duration = streamInfoDuration(bytes)
+                    tags.quality = streamInfoQuality(bytes)
                 } else if type == 4 {
                     tags.comments.merge(vorbisComments(bytes)) { $0 + $1 }
                 } else if !frontCoverFound, let data = pictureData(bytes) {
@@ -66,6 +74,13 @@ enum FLACMetadataParser {
             }
         }
         return tags
+    }
+
+    static func streamInfoQuality(_ b: [UInt8]) -> AudioQuality? {
+        guard b.count >= 18 else { return nil }
+        let rate = Int(b[10]) << 12 | Int(b[11]) << 4 | Int(b[12]) >> 4
+        let bits = (Int(b[12] & 1) << 4 | Int(b[13] >> 4)) + 1
+        return AudioQuality(codec: "FLAC", sampleRate: Double(rate), bitDepth: bits, channels: Int(b[12] >> 1 & 7) + 1)
     }
 
     static func streamInfoDuration(_ b: [UInt8]) -> Double {

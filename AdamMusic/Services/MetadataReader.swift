@@ -23,6 +23,11 @@ enum MetadataReader {
         m.trackNumber = await number(all, id3: .id3MetadataTrackNumber, iTunes: .iTunesMetadataTrackNumber)
         m.discNumber = await number(all, id3: .id3MetadataPartOfASet, iTunes: .iTunesMetadataDiscNumber)
         m.isrc = await string(all, .id3MetadataInternationalStandardRecordingCode)
+        for text in [await string(all, .iTunesMetadataReleaseDate), await string(all, .id3MetadataRecordingTime),
+                     await string(all, .id3MetadataYear), await string(common, .commonIdentifierCreationDate)] where m.year == nil {
+            m.year = FLACTags.year(text)
+        }
+        m.quality = await quality(of: asset, fileExtension: url.pathExtension.uppercased())
         let artworkItem = AVMetadataItem.metadataItems(from: common, filteredByIdentifier: .commonIdentifierArtwork).first
         let artwork = try? await artworkItem?.load(.dataValue)
         return (m, artwork ?? nil)
@@ -34,11 +39,55 @@ enum MetadataReader {
         await Blocking.run {
             guard let info = OggPacketReader.info(url: url) else { return (ScannedMetadata(), nil) }
             var metadata = info.tags.metadata
+            if case .opus = info.codec { metadata.quality = AudioQuality(codec: "Opus") } else { metadata.quality = AudioQuality(codec: "Ogg Vorbis") }
             if case let .opus(_, preSkip, _) = info.codec, let granule = OggPacketReader.lastGranule(url: url) {
                 metadata.duration = max(0, Double(granule - Int64(preSkip)) / 48000)
             }
             return (metadata, info.tags.picture)
         }
+    }
+
+    private static func quality(of asset: AVURLAsset, fileExtension: String) async -> AudioQuality? {
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+              let format = try? await track.load(.formatDescriptions).first,
+              let basic = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else { return nil }
+        var q = AudioQuality(codec: fileExtension, sampleRate: basic.mSampleRate, channels: Int(basic.mChannelsPerFrame))
+        switch basic.mFormatID {
+        case kAudioFormatLinearPCM:
+            q.bitDepth = Int(basic.mBitsPerChannel)
+            return q
+        case kAudioFormatAppleLossless:
+            q.codec = "ALAC"
+            q.bitDepth = [1: 16, 2: 20, 3: 24, 4: 32][basic.mFormatFlags]
+            return q
+        case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2: q.codec = "AAC"
+        case kAudioFormatMPEGLayer3: q.codec = "MP3"
+        case kAudioFormatAC3: q.codec = "Dolby Digital"
+        case kAudioFormatEnhancedAC3:
+            q.codec = "Dolby Digital Plus"
+            q.isAtmos = EAC3Parser.hasAtmos(firstFrames(of: track, in: asset))
+        default: break
+        }
+        if let rate = try? await track.load(.estimatedDataRate), rate > 0 { q.kbps = Int((rate / 1000).rounded()) }
+        return q
+    }
+
+    /// The first packet of the track as stored in the file, not decoded.
+    private static func firstFrames(of track: AVAssetTrack, in asset: AVAsset) -> [UInt8] {
+        guard let reader = try? AVAssetReader(asset: asset) else { return [] }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        guard reader.canAdd(output) else { return [] }
+        reader.add(output)
+        guard reader.startReading() else { return [] }
+        defer { reader.cancelReading() }
+        while let sample = output.copyNextSampleBuffer() {
+            // Buffers without data only mark positions.
+            guard let block = CMSampleBufferGetDataBuffer(sample), CMBlockBufferGetDataLength(block) > 0 else { continue }
+            var bytes = [UInt8](repeating: 0, count: CMBlockBufferGetDataLength(block))
+            guard CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: &bytes) == noErr else { return [] }
+            return bytes
+        }
+        return []
     }
 
     private static func duration(of asset: AVURLAsset) async -> Double {

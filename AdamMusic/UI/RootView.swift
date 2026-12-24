@@ -16,7 +16,7 @@ struct RootView: View {
             NavigationStack { FavoritesView() }
                 .tabItem { Label("Favoriten", systemImage: "star.fill") }
                 .tag(AppTab.favorites)
-            NavigationStack { SearchView() }
+            NavigationStack(path: $router.searchPath) { SearchView().libraryRoutes() }
                 .tabItem { Label("Suche", systemImage: "magnifyingglass") }
                 .tag(AppTab.search)
             NavigationStack { SettingsView() }
@@ -37,6 +37,16 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: player.enqueueCount)
         // Always from here: a sheet inside the LNPopupUI player never shows, one from the root covers the player too.
         .songMenuSheet(active: true)
+        .sheet(item: $router.sheet) { sheet in
+            NavigationStack {
+                switch sheet {
+                case .addToPlaylist(let song): PlaylistPicker(songs: [song]) { router.sheet = nil }
+                case .sleepTimer: SleepTimerPicker { router.sheet = nil }
+                }
+            }
+            .environment(library).environment(player)
+            .presentationDetents([.medium, .large])
+        }
         .alert("Hinweis", isPresented: Binding(get: { library.message != nil }, set: { if !$0 { library.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

@@ -14,10 +14,12 @@ struct MusicFolder: Codable, Hashable, Identifiable {
     var kind: RootKind { .extra(id) }
 }
 
-/// Something the start screen shows under „Zuletzt gespielt“.
+/// Something under „Zuletzt gespielt“ (albums and playlists) or „Zuletzt gesucht“ (all four).
 enum RecentItem: Codable, Hashable {
     case album(String)
     case playlist(String)
+    case artist(String)
+    case song(SongID)
 }
 
 struct UserData: Codable, Equatable {
@@ -37,6 +39,10 @@ struct UserData: Codable, Equatable {
     var customCovers: Set<String> = []
     /// Own names for playlists that come from SpotiFLAC, by `ResolvedPlaylist.key`.
     var playlistNames: [String: String] = [:]
+    /// What was opened from the search, newest first.
+    var recentSearches: [RecentItem] = []
+    /// Hidden playlists from the backup and the automatic one: `ResolvedPlaylist.key` → name shown in the settings.
+    var hiddenPlaylists: [String: String] = [:]
 
     /// What a backup file holds: no folder permissions (only valid on this iPhone) and no pictures.
     var forBackup: UserData {
@@ -44,6 +50,7 @@ struct UserData: Codable, Equatable {
         copy.folderBookmark = nil
         copy.extraFolders = []
         copy.recentlyPlayed = []
+        copy.recentSearches = []
         copy.customCovers = []
         return copy
     }
@@ -56,6 +63,7 @@ struct UserData: Codable, Equatable {
         hiddenFolders.formUnion(other.hiddenFolders)
         playlistAdditions.merge(other.playlistAdditions) { mine, theirs in mine + theirs.filter { !mine.contains($0) } }
         playlistNames.merge(other.playlistNames) { mine, _ in mine }
+        hiddenPlaylists.merge(other.hiddenPlaylists) { mine, _ in mine }
     }
 }
 
@@ -75,6 +83,8 @@ extension UserData {
         playlistAdditions = try c.decodeIfPresent([String: [SongID]].self, forKey: .playlistAdditions) ?? [:]
         customCovers = try c.decodeIfPresent(Set<String>.self, forKey: .customCovers) ?? []
         playlistNames = try c.decodeIfPresent([String: String].self, forKey: .playlistNames) ?? [:]
+        recentSearches = try c.decodeIfPresent([RecentItem].self, forKey: .recentSearches) ?? []
+        hiddenPlaylists = try c.decodeIfPresent([String: String].self, forKey: .hiddenPlaylists) ?? [:]
     }
 }
 

@@ -14,6 +14,14 @@ final class Router {
     var playerPanel = PlayerPanel.artwork
     /// Song whose „•••“ menu is open.
     var menuTrack: Track?
+    /// Other sheets over the whole app (the player cannot show any itself).
+    var sheet: RootSheet?
+    var searchPath: [LibraryRoute] = []
+
+    enum RootSheet: Identifiable, Hashable {
+        case addToPlaylist(SongID), sleepTimer
+        var id: Self { self }
+    }
 
     enum PlayerPanel { case artwork, queue, lyrics }
 

@@ -41,7 +41,7 @@ final class PlayerController {
         }
         engine.crossfadeDuration = crossfade ? crossfadeSeconds : 0
         engine.onCrossfade = { [weak self] url in self?.crossfadeStarted(to: url) }
-        engine.onEnded = { [weak self] in self?.handleEnded() }
+        engine.onEnded = { [weak self] in self?.songEnded() }
         engine.onFailed = { [weak self] in self?.skipUnplayable() }
         engine.onTick = { [weak self] seconds in self?.tick(seconds) }
         engine.onExternalPause = { [weak self] in self?.setPlaying(false) }
@@ -217,8 +217,16 @@ final class PlayerController {
     func startSleepTimer(minutes: Int) {
         if sleepTimer.start(minutes: minutes, now: now()) {
             engine.masterVolume = 1
-            toast = "Sleep-Timer: \(minutes) Minuten"
+            toast = "Sleep-Timer: \(minutes) \(minutes == 1 ? "Minute" : "Minuten")"
         }
+    }
+
+    func startSleepTimerAtEndOfSong() {
+        sleepTimer.startAtEndOfSong()
+        engine.masterVolume = 1
+        // No next song ready = no crossfade past the end of this one.
+        engine.prepareNext(url: nil)
+        toast = "Musik stoppt nach diesem Song"
     }
 
     func cancelSleepTimer() {
@@ -234,7 +242,7 @@ final class PlayerController {
     func tick(_ seconds: Double) {
         elapsed = seconds
         if abs(elapsed - savedElapsed) >= 5 { saveElapsed() }
-        if duration > 0, duration - seconds < 10 {
+        if duration > 0, duration - seconds < 10, !sleepTimer.atEndOfSong {
             engine.prepareNext(url: queue.peekNext().flatMap { url(for: $0) })
         }
         if sleepTimer.isExpired(at: now()) {
@@ -295,10 +303,14 @@ final class PlayerController {
         }
     }
 
-    private func handleEnded() {
+    func songEnded() {
         topUpAutoplay()
         queue.advance(auto: true)
-        loadCurrent(autoplay: true)
+        let stop = sleepTimer.atEndOfSong
+        if stop { sleepTimer.cancel() }
+        // Asleep: the next song waits, paused, for the morning.
+        loadCurrent(autoplay: !stop)
+        if stop { toast = "Sleep-Timer abgelaufen" }
     }
 
     private func skipUnplayable() {

@@ -36,6 +36,7 @@ struct LibraryHomeView: View {
                         } label: { Label("Songs", systemImage: "music.note") }
                     }
                     .font(.title3)
+                    newestSection
                     recentSection
                 }
                 .listStyle(.plain)
@@ -57,6 +58,19 @@ struct LibraryHomeView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             Task { await library.setFolder(url) }
+        }
+    }
+
+    /// New downloads at a glance.
+    @ViewBuilder
+    private var newestSection: some View {
+        if !library.index.newestAlbums.isEmpty {
+            Section {
+                AlbumRow(albums: library.index.newestAlbums, idPrefix: "newest", size: 110) { router.libraryPath.append(.album($0.id)) }
+                    .listRowSeparator(.hidden)
+            } header: {
+                Text("Zuletzt hinzugefügt").font(.title2.bold()).foregroundStyle(.primary).textCase(nil)
+            }
         }
     }
 
@@ -103,6 +117,7 @@ struct LibraryHomeView: View {
             guard let playlist = library.playlists.first(where: { $0.id == id }) else { return nil }
             return Recent(id: "p:" + id, title: playlist.name, subtitle: "Playlist", route: .playlist(id),
                           cover: AnyView(PlaylistCoverView(playlist: playlist, cornerRadius: 8)))
+        case .artist, .song: return nil
         }
     }
 }
@@ -130,6 +145,23 @@ struct AlbumsView: View {
 struct AlbumDetailView: View {
     let album: Album
     @Environment(PlayerController.self) private var player
+    @Environment(LibraryController.self) private var library
+    @State private var openArtist: Artist?
+
+    /// nil for collections by „Various Artists“ and the like.
+    private var artist: Artist? {
+        let id = Normalizer.norm(Normalizer.primaryArtist(album.artist))
+        return library.index.artists.first { $0.id == id }
+    }
+
+    /// „2024 · 12 Songs · 43 Min.“
+    private var facts: String {
+        let minutes = Int((album.tracks.reduce(0) { $0 + $1.duration } / 60).rounded())
+        let length = minutes >= 60 ? "\(minutes / 60) Std. \(minutes % 60) Min." : "\(max(minutes, 1)) Min."
+        return [album.tracks.compactMap(\.year).max().map(String.init),
+                album.tracks.count == 1 ? "1 Song" : "\(album.tracks.count) Songs", length]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
 
     @ViewBuilder
     private func number(_ track: Track) -> some View {
@@ -147,7 +179,14 @@ struct AlbumDetailView: View {
                     .frame(width: 240, height: 240)
                     .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
                 Text(album.title).font(.title2.bold()).multilineTextAlignment(.center)
-                Text(album.artist).font(.title3).foregroundStyle(.tint)
+                if let artist {
+                    Button(album.artist) { openArtist = artist }
+                        .buttonStyle(.borderless).font(.title3).tint(.accentColor)
+                        .accessibilityIdentifier("albumArtist")
+                } else {
+                    Text(album.artist).font(.title3).foregroundStyle(.secondary)
+                }
+                Text(facts).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("albumFacts")
                 PlayShuffleButtons(ids: album.tracks.map(\.id), contextName: album.title, source: .album(album.id)).padding(.top, 8)
             }
             .frame(maxWidth: .infinity)
@@ -168,6 +207,7 @@ struct AlbumDetailView: View {
         }
         .listStyle(.plain)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $openArtist) { ArtistDetailView(artist: $0) }
     }
 }
 
@@ -175,11 +215,44 @@ struct ArtistsView: View {
     @Environment(LibraryController.self) private var library
 
     var body: some View {
-        List(library.index.artists) { artist in
-            NavigationLink(artist.name) { ArtistDetailView(artist: artist) }
+        let artists = library.index.artists
+        let letters = firstOfEachLetter(artists)
+        ScrollViewReader { proxy in
+            List(artists) { artist in
+                NavigationLink { ArtistDetailView(artist: artist) } label: { ArtistRow(artist: artist) }
+            }
+            .listStyle(.plain)
+            .overlay(alignment: .trailing) {
+                if artists.count >= 30, letters.count > 1 {
+                    LetterBar(letters: letters.map(\.letter)) { proxy.scrollTo(letters[$0].id, anchor: .top) }
+                }
+            }
         }
-        .listStyle(.plain)
         .navigationTitle("Künstler")
+    }
+}
+
+extension ArtistsView {
+    /// First artist of every letter.
+    private func firstOfEachLetter(_ artists: [Artist]) -> [(letter: String, id: String)] {
+        var seen = Set<String>()
+        return artists.compactMap { artist in
+            let letter = LibraryIndex.letter(artist.id)
+            return seen.insert(letter).inserted ? (letter, artist.id) : nil
+        }
+    }
+}
+
+/// Round picture (first album with a cover) and name.
+struct ArtistRow: View {
+    let artist: Artist
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(albumKey: (artist.tracks.first { ArtworkCache.hasArtwork(for: $0.albumKey) })?.albumKey, cornerRadius: 24)
+                .frame(width: 48, height: 48)
+            Text(artist.name).lineLimit(1)
+        }
     }
 }
 
@@ -213,46 +286,42 @@ struct FavoritesView: View {
 struct SearchView: View {
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
+    @Environment(Router.self) private var router
     @State private var query = ""
 
     var body: some View {
         let q = Normalizer.norm(query)
         let songs = library.index.search(query)
-        let albums = q.isEmpty ? [] : library.index.albums.filter { Normalizer.norm($0.title + " " + $0.artist).contains(q) }
-        let artists = q.isEmpty ? [] : library.index.artists.filter { $0.id.contains(q) }
-        let playlists = q.isEmpty ? [] : library.playlists.filter { Normalizer.norm($0.name).contains(q) }
+        let albums = q.isEmpty ? [] : library.index.albums.filter { Normalizer.matches(Normalizer.norm($0.title + " " + $0.artist), q) }
+        let artists = q.isEmpty ? [] : library.index.artists.filter { Normalizer.matches($0.id, q) }
+        let playlists = q.isEmpty ? [] : library.playlists.filter { Normalizer.matches(Normalizer.norm($0.name), q) }
+        let recents = q.isEmpty ? library.userData.recentSearches.filter(exists) : []
         List {
-            if !artists.isEmpty {
-                Section("Künstler") {
-                    ForEach(artists) { artist in
-                        NavigationLink(artist.name) { ArtistDetailView(artist: artist) }
+            if !recents.isEmpty {
+                Section {
+                    ForEach(recents, id: \.self) { item in
+                        recentRow(item)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) { library.removeSearch(item) } label: { Label("Entfernen", systemImage: "trash") }
+                            }
                     }
+                } header: {
+                    HStack {
+                        Text("Zuletzt gesucht").font(.title3.bold()).foregroundStyle(.primary)
+                        Spacer()
+                        Button("Löschen") { library.clearSearches() }
+                            .font(.body).accessibilityIdentifier("clearSearches")
+                    }
+                    .textCase(nil)
                 }
             }
-            if !albums.isEmpty {
-                Section("Alben") {
-                    ForEach(albums) { album in
-                        NavigationLink { AlbumDetailView(album: album) } label: {
-                            Label { Text(album.title) } icon: { ArtworkView(albumKey: album.id).frame(width: 32, height: 32) }
-                        }
-                    }
-                }
-            }
-            if !playlists.isEmpty {
-                Section("Playlists") {
-                    ForEach(playlists) { playlist in
-                        NavigationLink(playlist.name) { PlaylistDetailView(playlistID: playlist.id) }
-                    }
-                }
-            }
+            if !artists.isEmpty { Section("Künstler") { ForEach(artists) { artistRow($0) } } }
+            if !albums.isEmpty { Section("Alben") { ForEach(albums) { albumRow($0) } } }
+            if !playlists.isEmpty { Section("Playlists") { ForEach(playlists) { playlistRow($0) } } }
             if !songs.isEmpty {
                 Section("Songs") {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { i, track in
-                        Button { player.play(ids: songs.map(\.id), startAt: i, contextName: "Suche") } label: {
-                            SongRow(track: track)
-                        }
-                        .buttonStyle(.plain)
-                        .songActions(track)
+                        songRow(track) { player.play(ids: songs.map(\.id), startAt: i, contextName: "Suche") }
                     }
                 }
             }
@@ -263,7 +332,96 @@ struct SearchView: View {
         .overlay {
             if !q.isEmpty && songs.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty {
                 ContentUnavailableView.search(text: query)
+            } else if q.isEmpty && recents.isEmpty {
+                ContentUnavailableView("Noch nichts gesucht", systemImage: "magnifyingglass",
+                                       description: Text("Was du in der Suche antippst, steht danach hier."))
             }
+        }
+    }
+
+    // MARK: Rows, the same for results and „Zuletzt gesucht“. Every tap is remembered.
+
+    private func open(_ item: RecentItem, _ route: LibraryRoute) {
+        library.noteSearched(item)
+        router.searchPath.append(route)
+    }
+
+    private func artistRow(_ artist: Artist) -> some View {
+        Button { open(.artist(artist.id), .artist(artist.id)) } label: { row { ArtistRow(artist: artist) } }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("search.artist.\(artist.name)")
+    }
+
+    private func albumRow(_ album: Album) -> some View {
+        Button { open(.album(album.id), .album(album.id)) } label: {
+            row { pictureRow(album.title, "Album · \(album.artist)") { ArtworkView(albumKey: album.id) } }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search.album.\(album.title)")
+    }
+
+    private func playlistRow(_ playlist: ResolvedPlaylist) -> some View {
+        Button { open(.playlist(playlist.id), .playlist(playlist.id)) } label: {
+            row { pictureRow(playlist.name, "Playlist") { PlaylistCoverView(playlist: playlist) } }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search.playlist.\(playlist.name)")
+    }
+
+    private func songRow(_ track: Track, play: @escaping () -> Void) -> some View {
+        Button {
+            library.noteSearched(.song(track.id))
+            play()
+        } label: { SongRow(track: track) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("search.song.\(track.title)")
+            .songActions(track)
+    }
+
+    private func row(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack {
+            content()
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func pictureRow(_ title: String, _ subtitle: String, @ViewBuilder picture: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            picture().frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).lineLimit(1)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+
+    // MARK: „Zuletzt gesucht“
+
+    /// Songs or playlists may be gone since.
+    private func exists(_ item: RecentItem) -> Bool {
+        switch item {
+        case .song(let id): library.track(for: id) != nil
+        case .album(let id): library.index.albums.contains { $0.id == id }
+        case .artist(let id): library.index.artists.contains { $0.id == id }
+        case .playlist(let id): library.playlists.contains { $0.id == id }
+        }
+    }
+
+    @ViewBuilder
+    private func recentRow(_ item: RecentItem) -> some View {
+        switch item {
+        case .song(let id):
+            if let track = library.track(for: id) {
+                songRow(track) { player.play(ids: [id], startAt: 0, contextName: "Suche") }
+            }
+        case .album(let id):
+            if let album = library.index.albums.first(where: { $0.id == id }) { albumRow(album) }
+        case .artist(let id):
+            if let artist = library.index.artists.first(where: { $0.id == id }) { artistRow(artist) }
+        case .playlist(let id):
+            if let playlist = library.playlists.first(where: { $0.id == id }) { playlistRow(playlist) }
         }
     }
 }

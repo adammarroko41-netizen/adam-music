@@ -25,7 +25,9 @@ Mini- und Vollbild-Player kommen von [LNPopupUI](https://github.com/LeoNatan/LNP
 4. Song nach rechts wischen = **Als Nächstes** (Platz 1, 2, 3 …). Dasselbe geht über **•••** →
    *Zur Warteschlange hinzufügen*. Zurück von Platz 2 auf 1 und wieder Weiter spielt Platz 2, nicht Platz 3.
 5. Player: Mini-Player antippen oder hochwischen, Herunterwischen schließt. Mond = Sleep-Timer (blendet am Ende aus),
-   Sprechblase = Songtext, Liste = Warteschlange mit Zufall, Wiederholen, **∞ Endlos** und **Überblenden**.
+   Sprechblase = Songtext, Liste = Warteschlange mit **∞ Endlos** und **Überblenden**. Zufall und Wiederholen sitzen neben den Tasten.
+   Unter dem Zeitbalken steht die Qualität (z. B. „FLAC 24 Bit / 96 kHz“ oder „Dolby Atmos“). Atmos-Songs
+   (E-AC-3 mit Atmos, meist .m4a) sammelt die App in der automatischen Playlist **Dolby Atmos**; 5.1 allein ist kein Atmos.
 6. *Songs → Auswählen*: mehrere Songs auf einmal in eine Playlist legen. Die Startseite zeigt **Zuletzt gespielt**.
 
 Hintergrund-Wiedergabe steht in `project.yml` (`UIBackgroundModes: audio`); die App braucht keine kostenpflichtigen

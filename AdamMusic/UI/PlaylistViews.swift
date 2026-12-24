@@ -110,10 +110,12 @@ struct PlaylistDetailView: View {
                         Label("Löschen", systemImage: "trash")
                     }
                 case .folder, .file:
-                    Button { library.hideFolder(playlist.originalName); dismiss() } label: {
-                        Label("Playlist ausblenden", systemImage: "eye.slash")
-                    }
+                    hideButton(playlist)
+                case .atmos:
+                    hideButton(playlist)
+                    Text("Enthält automatisch alle Songs in Dolby Atmos.")
                 case .backup:
+                    hideButton(playlist)
                     Text("Aus dem SpotiFLAC-Backup. Eigene Songs kommen über „Zu Playlist hinzufügen“ dazu und bleiben beim nächsten Import erhalten.")
                 }
             } label: {
@@ -148,6 +150,10 @@ struct PlaylistDetailView: View {
         } message: {
             Text("Die Songs selbst bleiben in der Bibliothek.")
         }
+    }
+
+    private func hideButton(_ playlist: ResolvedPlaylist) -> some View {
+        Button { library.hide(playlist); dismiss() } label: { Label("Playlist ausblenden", systemImage: "eye.slash") }
     }
 
     /// Own playlists: every song. Imported ones: only the songs added in the app.

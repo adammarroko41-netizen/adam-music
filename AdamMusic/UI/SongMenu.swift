@@ -135,7 +135,7 @@ struct PlaylistPicker: View {
             Button { askName = true } label: {
                 Label("Neue Playlist", systemImage: "plus").font(.body.weight(.semibold))
             }
-            ForEach(library.playlists) { playlist in
+            ForEach(library.playlists.filter { $0.source != .atmos }) { playlist in
                 Button { add(to: playlist) } label: {
                     HStack(spacing: 12) {
                         PlaylistCoverView(playlist: playlist).frame(width: 44, height: 44)
@@ -183,22 +183,43 @@ struct PlaylistPicker: View {
     }
 }
 
-private struct SleepTimerPicker: View {
+/// Fixed times, the end of the song or any other time.
+struct SleepTimerPicker: View {
     let close: () -> Void
     @Environment(PlayerController.self) private var player
+    @State private var minutes = 20
 
     var body: some View {
         List {
-            ForEach(SleepTimer.allowedMinutes, id: \.self) { minutes in
+            if player.sleepTimer.isActive {
+                Button("Timer aus", role: .destructive) {
+                    player.cancelSleepTimer()
+                    close()
+                }
+            }
+            ForEach(SleepTimer.presets, id: \.self) { minutes in
                 Button("\(minutes) Minuten") {
                     player.startSleepTimer(minutes: minutes)
                     close()
                 }
             }
-            if player.sleepTimer.isActive {
-                Button("Timer aus", role: .destructive) {
-                    player.cancelSleepTimer()
-                    close()
+            Button("Ende des Songs") {
+                player.startSleepTimerAtEndOfSong()
+                close()
+            }
+            Section("Eigene Zeit") {
+                HStack {
+                    Picker("Minuten", selection: $minutes) {
+                        ForEach(Array(SleepTimer.range), id: \.self) { Text("\($0) Min.") }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(height: 110)
+                    Button("Starten") {
+                        player.startSleepTimer(minutes: minutes)
+                        close()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("sleep.startCustom")
                 }
             }
         }

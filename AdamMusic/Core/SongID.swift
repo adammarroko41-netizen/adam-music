@@ -12,6 +12,11 @@ enum Normalizer {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Every word of `query` occurs in `text`, in any order. Both already normalised.
+    static func matches(_ text: String, _ query: String) -> Bool {
+        !query.isEmpty && query.split(separator: " ").allSatisfy { text.contains($0) }
+    }
+
     static func primaryArtist(_ artist: String) -> String {
         var result = artist
         for separator in [", ", " & ", " feat. ", " ft. ", " x "] {

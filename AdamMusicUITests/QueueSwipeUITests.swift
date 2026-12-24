@@ -60,6 +60,14 @@ final class QueueSwipeUITests: XCTestCase {
         require(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND identifier BEGINSWITH 'up'", target))
             .firstMatch.waitForNonExistence(timeout: 5), "Antippen in „Aus …“ spielt den Song nicht")
 
+        // Shuffle sits next to the play button.
+        let shuffle = app.buttons["shuffleButton"]
+        tapWhenReady(shuffle, "Zufall-Knopf im Player fehlt")
+        waitFor(shuffle, value: "an")
+        shuffle.tap()
+        waitFor(shuffle, value: "aus")
+        require(app.staticTexts["qualityLabel"].waitForExistence(timeout: 5), "Qualitätsanzeige fehlt")
+
         // ∞ and crossfade switch on and back off (settings persist across launches).
         for id in ["autoplayButton", "crossfadeButton"] {
             let toggle = app.buttons[id]
@@ -144,8 +152,11 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(app.buttons["song.Test Song 2"], "Song 2 fehlt nach der Auswahl")
         tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
         tapWhenReady(app.navigationBars.buttons["Bibliothek"], "Zurück zur Bibliothek fehlt")
+        require(app.buttons["newest.Unbekanntes Album"].waitForExistence(timeout: 10), "Zuletzt hinzugefügt fehlt")
+        app.swipeUp()
         require(app.buttons["recent.Unbekanntes Album"].waitForExistence(timeout: 10), "Zuletzt gespielt fehlt")
 
+        app.swipeDown()
         tapWhenReady(app.buttons["Playlists"], "Playlists fehlt")
         let mix = app.buttons["playlist.Mix"]
         require(mix.waitForExistence(timeout: 5), "Playlist-Kachel Mix fehlt")
@@ -158,6 +169,7 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(app.navigationBars.buttons["Playlists"], "Zurück zu Playlists fehlt")
         tapWhenReady(app.navigationBars.buttons["Bibliothek"], "Zurück zur Bibliothek fehlt")
         // One tap on a tile opens exactly that playlist, one level deep – not every recent at once.
+        app.swipeUp()
         tapWhenReady(app.buttons["recent.Mix"], "Mix unter Zuletzt gespielt fehlt")
         let mixBar = app.navigationBars["Mix"]
         require(mixBar.waitForExistence(timeout: 5), "Kachel öffnet nicht die Playlist Mix")
@@ -210,6 +222,35 @@ final class QueueSwipeUITests: XCTestCase {
         require(confirm.waitForExistence(timeout: 5), "Löschen fragt nicht nach")
         confirm.firstMatch.tap()
         require(tile.waitForNonExistence(timeout: 10), "Playlist ist nach dem Löschen noch da")
+    }
+
+    /// Words in any order, what was opened shows up under „Zuletzt gesucht“ and can be cleared.
+    func testSearchRemembersWhatWasOpened() {
+        app = XCUIApplication()
+        app.launchArguments = ["-uitest-library"]
+        app.launch()
+        require(app.buttons["Songs"].waitForExistence(timeout: 20), "Songs-Eintrag fehlt")
+        app.tabBars.buttons["Suche"].tap()
+        require(app.staticTexts["Noch nichts gesucht"].waitForExistence(timeout: 5), "Hinweis auf der leeren Suche fehlt")
+        let field = app.searchFields.firstMatch
+        tapWhenReady(field, "Suchfeld fehlt")
+        field.typeText("artist test")
+        let artist = app.buttons["search.artist.Test Artist"]
+        tapWhenReady(artist, "Künstler wird bei vertauschten Wörtern nicht gefunden")
+        tapWhenReady(app.buttons["artistAlbum.Unbekanntes Album"], "Künstlerseite öffnet nicht")
+        tapWhenReady(app.buttons["albumArtist"], "Künstler auf der Albumseite nicht antippbar")
+        require(app.navigationBars["Test Artist"].waitForExistence(timeout: 5), "Albumseite führt nicht zum Künstler")
+
+        // Tapping the open tab again goes back to the start of the search.
+        app.tabBars.buttons["Suche"].tap()
+        require(field.waitForExistence(timeout: 5), "Zurück zur Suche geht nicht")
+        tapWhenReady(field, "Suchfeld fehlt")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+        let clear = app.buttons["clearSearches"]
+        require(clear.waitForExistence(timeout: 5), "Zuletzt gesucht fehlt")
+        XCTAssertTrue(artist.exists, "Test Artist steht nicht unter Zuletzt gesucht")
+        clear.tap()
+        require(artist.waitForNonExistence(timeout: 5), "Löschen leert die Liste nicht")
     }
 
     /// Taps the title area of the mini player, left of its buttons.

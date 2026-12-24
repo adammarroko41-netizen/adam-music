@@ -18,7 +18,7 @@ struct PlayerView: View {
             panel(track)
             VStack(spacing: 22) {
                 titleRow(track)
-                ScrubberView(tint: tint)
+                ScrubberView(tint: tint, quality: track?.quality?.label)
                 transport
                 VolumeBar(tint: tint)
                 bottomBar
@@ -68,7 +68,7 @@ struct PlayerView: View {
             Spacer()
             if player.sleepTimer.isActive {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Label(formatTime(player.sleepTimer.remaining(at: context.date) ?? 0), systemImage: "moon.zzz.fill")
+                    Label(player.sleepTimer.remaining(at: context.date).map(formatTime) ?? "Songende", systemImage: "moon.zzz.fill")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.white.opacity(0.7))
                 }
@@ -101,10 +101,16 @@ struct PlayerView: View {
     private func titleRow(_ track: Track?) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(track?.title ?? "").font(.title2.bold()).lineLimit(1)
-                Text(track?.artist ?? "").font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                MarqueeText(text: track?.title ?? "").font(.title2.bold())
+                Button {
+                    if let track { router.open(.artist(Normalizer.norm(track.primaryArtist))) }
+                } label: {
+                    MarqueeText(text: track?.artist ?? "").font(.title3).foregroundStyle(.white.opacity(0.65))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Öffnet den Künstler")
+                .accessibilityIdentifier("playerArtist")
             }
-            Spacer()
             if let track {
                 let favorite = library.isFavorite(track.id)
                 Button { library.toggleFavorite(track.id) } label: {
@@ -123,6 +129,9 @@ struct PlayerView: View {
 
     private var transport: some View {
         HStack {
+            modeButton("shuffle", on: player.queue.isShuffled, label: "Zufall", id: "shuffleButton") {
+                player.setShuffle(!player.queue.isShuffled)
+            }
             Spacer()
             Button { player.previous() } label: {
                 Image(systemName: "backward.fill").font(.system(size: 40)).frame(width: 64, height: 64)
@@ -143,7 +152,24 @@ struct PlayerView: View {
             }
             .accessibilityLabel("Weiter")
             Spacer()
+            modeButton(player.queue.repeatMode == .one ? "repeat.1" : "repeat", on: player.queue.repeatMode != .off,
+                       label: "Wiederholen", id: "repeatButton") { player.cycleRepeat() }
         }
+    }
+
+    /// Small button at the edge: bright with a dot below when on.
+    private func modeButton(_ icon: String, on: Bool, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white.opacity(on ? 1 : 0.5))
+                .overlay(alignment: .bottom) { Circle().frame(width: 5, height: 5).offset(y: 10).opacity(on ? 1 : 0) }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityValue(player.queue.repeatMode == .one && id == "repeatButton" ? "ein Song" : on ? "an" : "aus")
+        .accessibilityIdentifier(id)
     }
 
     private var bottomBar: some View {
@@ -161,12 +187,14 @@ struct PlayerView: View {
         .padding(.horizontal, 20)
     }
 
-    /// Moon: sleep timer right in the player (15/30/45/60 min or off).
+    /// Moon: sleep timer right in the player.
     private var sleepMenu: some View {
         Menu {
-            ForEach(SleepTimer.allowedMinutes, id: \.self) { minutes in
+            ForEach(SleepTimer.presets, id: \.self) { minutes in
                 Button("\(minutes) Minuten") { player.startSleepTimer(minutes: minutes) }
             }
+            Button("Ende des Songs") { player.startSleepTimerAtEndOfSong() }
+            Button("Eigene Zeit …") { router.sheet = .sleepTimer }
             if player.sleepTimer.isActive {
                 Button("Timer aus", role: .destructive) { player.cancelSleepTimer() }
             }
@@ -317,6 +345,8 @@ struct AirPlayButton: UIViewRepresentable {
 /// Thin bar without a knob like Apple Music; grows while dragging. Colour comes from the cover.
 struct ScrubberView: View {
     var tint: Color = .white
+    /// Between the times, e.g. „FLAC 24 Bit / 96 kHz“.
+    var quality: String?
     @Environment(PlayerController.self) private var player
     @State private var scrub: Double?
 
@@ -355,6 +385,14 @@ struct ScrubberView: View {
                 Text(formatTime(position))
                 Spacer()
                 Text("-" + formatTime(total - position))
+            }
+            .overlay {
+                if let quality {
+                    Text(quality).fontWeight(.semibold).lineLimit(1)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                        .accessibilityIdentifier("qualityLabel")
+                }
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))

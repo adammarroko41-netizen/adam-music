@@ -74,6 +74,31 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertFalse(reopened.isFavorite(first))
     }
 
+    func testHiddenBackupPlaylistComesBackAndStaysHiddenAfterRestart() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        await library.importBackup(from: try backupZip([("Road", ["Song C"])], in: base))
+        library.hide(try XCTUnwrap(library.playlists.first { $0.name == "Road" }))
+        XCTAssertEqual(library.playlists.map(\.name), ["Chill"])
+        let reopened = makeController()
+        XCTAssertEqual(reopened.playlists.map(\.name), ["Chill"])
+        reopened.showPlaylist(try XCTUnwrap(reopened.userData.hiddenPlaylists.keys.first))
+        XCTAssertEqual(Set(reopened.playlists.map(\.name)), ["Chill", "Road"])
+    }
+
+    func testRecentSearchesNewestFirstOnceAtMostTwenty() {
+        let library = makeController()
+        for i in 1...25 { library.noteSearched(.artist("a\(i)")) }
+        library.noteSearched(.artist("a10"))
+        library.noteSearched(.song(SongID(rawValue: "x")))
+        XCTAssertEqual(library.userData.recentSearches.count, 20)
+        XCTAssertEqual(Array(library.userData.recentSearches.prefix(3)), [.song(SongID(rawValue: "x")), .artist("a10"), .artist("a25")])
+        library.removeSearch(.artist("a10"))
+        XCTAssertEqual(makeController().userData.recentSearches.count, 19)
+        library.clearSearches()
+        XCTAssertTrue(makeController().userData.recentSearches.isEmpty)
+    }
+
     func testBackupImportReplacesPreviousImport() async throws {
         let library = makeController()
         await library.setFolder(try makeSpotiflac())

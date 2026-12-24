@@ -66,15 +66,11 @@ struct SettingsView: View {
             }
 
             let hidden = library.userData.hiddenFolders.sorted()
-            if !hidden.isEmpty {
+            let hiddenByKey = library.userData.hiddenPlaylists.sorted { $0.value < $1.value }
+            if !hidden.isEmpty || !hiddenByKey.isEmpty {
                 Section("Ausgeblendete Playlists") {
-                    ForEach(hidden, id: \.self) { name in
-                        HStack {
-                            Text(name).lineLimit(1)
-                            Spacer()
-                            Button("Einblenden") { library.showFolder(name) }.buttonStyle(.borderless)
-                        }
-                    }
+                    ForEach(hidden, id: \.self) { name in hiddenRow(name) { library.showFolder(name) } }
+                    ForEach(hiddenByKey, id: \.key) { key, name in hiddenRow(name) { library.showPlaylist(key) } }
                 }
             }
 
@@ -135,6 +131,14 @@ struct SettingsView: View {
                 case nil: break
                 }
             }
+        }
+    }
+
+    private func hiddenRow(_ name: String, show: @escaping () -> Void) -> some View {
+        HStack {
+            Text(name).lineLimit(1)
+            Spacer()
+            Button("Einblenden", action: show).buttonStyle(.borderless)
         }
     }
 

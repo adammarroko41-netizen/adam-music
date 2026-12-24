@@ -16,7 +16,7 @@ struct FileEntry {
 }
 
 enum FolderAccess {
-    static let audioExtensions = Set(["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"])
+    static let audioExtensions = Set(["flac", "mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "ac3", "ec3", "eac3"])
         .union(OggPacketReader.extensions)
     /// Seconds one file may take to read its tags before the scan moves on with the file name.
     static let readTimeout: Double = 20
@@ -87,8 +87,16 @@ enum FolderAccess {
         for (root, files) in listed {
             for file in files {
                 done += 1
-                if let hit = cached[root.kind.rawValue + "/" + file.relativePath],
+                let isOgg = OggPacketReader.extensions.contains(file.url.pathExtension.lowercased())
+                if var hit = cached[root.kind.rawValue + "/" + file.relativePath],
                    hit.fileSize == file.size, hit.modified == file.modified {
+                    // Read before version 1.5: add year and quality once, keep everything else (e.g. the length of an Ogg song).
+                    if hit.quality == nil, file.isDownloaded {
+                        let found = await read(file.url, isOgg: isOgg).metadata
+                        hit.year = found.year
+                        hit.quality = found.quality ?? AudioQuality(codec: file.url.pathExtension.uppercased())
+                        await progress(done, total)
+                    }
                     result.append(hit)
                     continue
                 }
@@ -96,11 +104,8 @@ enum FolderAccess {
                 var artwork: Data?
                 var modified = file.modified
                 if file.isDownloaded {
-                    let isOgg = OggPacketReader.extensions.contains(file.url.pathExtension.lowercased())
                     // ponytail: one file at a time; use a TaskGroup if the first scan of a big library feels slow
-                    (metadata, artwork) = await Blocking.withTimeout(readTimeout, fallback: (ScannedMetadata(), nil)) {
-                        isOgg ? await MetadataReader.readOgg(url: file.url) : await MetadataReader.read(url: file.url)
-                    }
+                    (metadata, artwork) = await read(file.url, isOgg: isOgg)
                 } else {
                     // Still in the cloud: ask for it and use the file name; `distantPast` makes the next scan read it.
                     try? FileManager.default.startDownloadingUbiquitousItem(at: file.url)
@@ -117,6 +122,12 @@ enum FolderAccess {
             }
         }
         return result
+    }
+
+    private static func read(_ url: URL, isOgg: Bool) async -> (metadata: ScannedMetadata, artwork: Data?) {
+        await Blocking.withTimeout(readTimeout, fallback: (ScannedMetadata(), nil)) {
+            isOgg ? await MetadataReader.readOgg(url: url) : await MetadataReader.read(url: url)
+        }
     }
 
     private static func sidecarCover(next file: URL) -> Data? {

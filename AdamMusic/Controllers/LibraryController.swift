@@ -120,7 +120,7 @@ final class LibraryController {
         let scannedKinds = Set(scanRoots.map(\.kind))
         let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
         let kept = cache.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
-        let updated = scanned + kept
+        let updated = Track.separatingAtmos(scanned + kept)
         OggConverter.removeAll(in: converted, except: Set(updated.compactMap { convertedURL(for: $0)?.lastPathComponent }))
         // An unreachable folder keeps its known playlists, like its songs.
         let updatedLists = lists + playlistFiles.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
@@ -304,6 +304,22 @@ final class LibraryController {
         persist()
     }
 
+    /// Opened from the search. Newest first, each entry once, at most 20.
+    func noteSearched(_ item: RecentItem) {
+        userData.recentSearches = Array(([item] + userData.recentSearches.filter { $0 != item }).prefix(20))
+        persist()
+    }
+
+    func removeSearch(_ item: RecentItem) {
+        userData.recentSearches.removeAll { $0 == item }
+        persist()
+    }
+
+    func clearSearches() {
+        userData.recentSearches = []
+        persist()
+    }
+
     func importBackup(from url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -441,6 +457,22 @@ final class LibraryController {
         }
     }
 
+    /// Folders and .m3u8 files are hidden by name; backup and automatic playlists by key.
+    func hide(_ playlist: ResolvedPlaylist) {
+        switch playlist.source {
+        case .own: return
+        case .folder, .file: hideFolder(playlist.originalName)
+        case .backup, .atmos:
+            userData.hiddenPlaylists[playlist.key] = playlist.name
+            changed()
+        }
+    }
+
+    func showPlaylist(_ key: String) {
+        userData.hiddenPlaylists[key] = nil
+        changed()
+    }
+
     func hideFolder(_ name: String) {
         userData.hiddenFolders.insert(name)
         changed()
@@ -501,6 +533,7 @@ final class LibraryController {
                                 uniquingKeysWith: { first, _ in first }),
             additions: userData.playlistAdditions, names: userData.playlistNames,
             index: index)
+            .filter { userData.hiddenPlaylists[$0.key] == nil }
     }
 }
 

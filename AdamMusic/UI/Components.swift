@@ -43,7 +43,15 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title).font(.body).lineLimit(1)
                     .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                Text(track.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    if track.isAtmos {
+                        Text("Atmos").font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(.secondary, lineWidth: 1))
+                    }
+                    Text(track.artist).font(.subheadline).lineLimit(1)
+                }
+                .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if library.isFavorite(track.id) {
@@ -63,6 +71,7 @@ struct SongActions: ViewModifier {
     let track: Track
     @Environment(PlayerController.self) private var player
     @Environment(LibraryController.self) private var library
+    @Environment(Router.self) private var router
 
     func body(content: Content) -> some View {
         HStack(spacing: 0) {
@@ -82,20 +91,17 @@ struct SongActions: ViewModifier {
                 Button { player.enqueue(track.id) } label: {
                     Label("Zur Warteschlange hinzufügen", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
-                Menu {
-                    ForEach(library.userData.ownPlaylists) { playlist in
-                        Button(playlist.name) { library.add(track.id, to: playlist.id) }
-                    }
-                    Button { library.add(track.id, to: library.createPlaylist(name: "Neue Playlist")) } label: {
-                        Label("Neue Playlist", systemImage: "plus")
-                    }
-                } label: {
-                    Label("Zur Playlist hinzufügen", systemImage: "text.badge.plus")
+                Button { router.sheet = .addToPlaylist(track.id) } label: {
+                    Label("Zu Playlist hinzufügen", systemImage: "plus.circle")
                 }
                 Button { library.toggleFavorite(track.id) } label: {
                     library.isFavorite(track.id)
                         ? Label("Aus Favoriten entfernen", systemImage: "star.slash")
-                        : Label("Zu Favoriten", systemImage: "star")
+                        : Label("Zu Favoriten hinzufügen", systemImage: "star")
+                }
+                Button { router.open(.album(track.albumKey)) } label: { Label("Zum Album", systemImage: "square.stack") }
+                Button { router.open(.artist(Normalizer.norm(track.primaryArtist))) } label: {
+                    Label("Zum Künstler", systemImage: "music.mic")
                 }
             }
     }
@@ -139,23 +145,24 @@ enum SongSort: String, CaseIterable {
 }
 
 /// A–Z at the right edge: tap or drag to jump.
-private struct LetterBar: View {
-    let letters: [LetterEntry]
-    let jump: (SongID) -> Void
+struct LetterBar: View {
+    let letters: [String]
+    /// Index into `letters`.
+    let jump: (Int) -> Void
     @State private var current: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(letters) { Text($0.letter).font(.system(size: 11, weight: .semibold)).frame(width: 16, height: 14) }
+            ForEach(letters, id: \.self) { Text($0).font(.system(size: 11, weight: .semibold)).frame(width: 16, height: 14) }
         }
         .foregroundStyle(.tint)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { value in
-                let entry = letters[min(max(Int(value.location.y / 14), 0), letters.count - 1)]
-                guard entry.letter != current else { return }
-                current = entry.letter
-                jump(entry.song)
+                let i = min(max(Int(value.location.y / 14), 0), letters.count - 1)
+                guard letters[i] != current else { return }
+                current = letters[i]
+                jump(i)
             }
             .onEnded { _ in current = nil })
         .sensoryFeedback(trigger: current) { _, new in new == nil ? nil : .selection }
@@ -187,34 +194,18 @@ struct SongList: View {
         ScrollViewReader { proxy in
             list(tracks, sort: sort)
                 .overlay(alignment: .trailing) {
-                    if letters.count > 1 { LetterBar(letters: letters) { proxy.scrollTo($0, anchor: .top) } }
+                    if letters.count > 1 { LetterBar(letters: letters.map(\.letter)) { proxy.scrollTo(letters[$0].song, anchor: .top) } }
                 }
         }
         .navigationDestination(item: $openAlbum) { AlbumDetailView(album: $0) }
     }
 
-    /// Buttons, not NavigationLinks: all links in one List row would open at once.
-    private var albumRow: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(albums) { album in
-                    Button { openAlbum = album } label: {
-                        Tile(title: album.title, subtitle: album.artist) { ArtworkView(albumKey: album.id, cornerRadius: 8) }
-                            .frame(width: 140)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("artistAlbum.\(album.title)")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .frame(height: 190)
-    }
-
     private func list(_ tracks: [Track], sort: SongSort) -> some View {
         List(selection: $selection) {
             if !selecting && !tracks.isEmpty {
-                if !albums.isEmpty { albumRow.listRowSeparator(.hidden) }
+                if !albums.isEmpty {
+                    AlbumRow(albums: albums, idPrefix: "artistAlbum") { openAlbum = $0 }.listRowSeparator(.hidden)
+                }
                 PlayShuffleButtons(ids: tracks.map(\.id), contextName: contextName).listRowSeparator(.hidden)
             }
             ForEach(Array(tracks.enumerated()), id: \.element.id) { i, track in
@@ -284,6 +275,75 @@ struct SongList: View {
     private func setSelecting(_ on: Bool) {
         selection.removeAll()
         withAnimation { selecting = on }
+    }
+}
+
+/// Covers side by side. Buttons, not NavigationLinks: all links in one List row would open at once.
+struct AlbumRow: View {
+    let albums: [Album]
+    let idPrefix: String
+    var size: CGFloat = 140
+    let open: (Album) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(albums) { album in
+                    Button { open(album) } label: {
+                        Tile(title: album.title, subtitle: album.artist) { ArtworkView(albumKey: album.id, cornerRadius: 8) }
+                            .frame(width: size)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(idPrefix).\(album.title)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: size + 50)
+    }
+}
+
+/// One line that slides through when it is too long for its place.
+struct MarqueeText: View {
+    let text: String
+    @State private var full: CGFloat = 0
+    @State private var room: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let gap: CGFloat = 40
+
+    var body: some View {
+        let slides = full > room + 1 && room > 0 && !reduceMotion
+        Text(text).lineLimit(1)
+            .opacity(slides ? 0 : 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+            .background(alignment: .leading) {
+                Text(text).fixedSize().hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { full = $0 }
+            }
+            .overlay(alignment: .leading) {
+                if slides { Slide(text: text, distance: full + Self.gap, gap: Self.gap).id(text) }
+            }
+            .clipped()
+    }
+
+    private struct Slide: View {
+        let text: String
+        let distance: CGFloat
+        let gap: CGFloat
+        @State private var moved = false
+
+        var body: some View {
+            HStack(spacing: gap) {
+                Text(text).fixedSize()
+                Text(text).fixedSize()
+            }
+            .offset(x: moved ? -distance : 0)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(.linear(duration: distance / 35).delay(2).repeatForever(autoreverses: false)) { moved = true }
+            }
+        }
     }
 }
 

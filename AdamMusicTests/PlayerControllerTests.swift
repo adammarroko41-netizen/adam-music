@@ -83,8 +83,23 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     func testInvalidSleepDurationIsIgnored() {
-        player.startSleepTimer(minutes: 20)
+        player.startSleepTimer(minutes: 0)
         XCTAssertFalse(player.sleepTimer.isActive)
+    }
+
+    func testSleepAtEndOfSongStopsAfterThisSong() {
+        player.play(ids: ids, startAt: 0, contextName: "Songs")
+        player.startSleepTimerAtEndOfSong()
+        player.tick(25)
+        XCTAssertTrue(player.isPlaying)
+        player.songEnded()
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(player.sleepTimer.isActive)
+        XCTAssertEqual(player.queue.current, ids[1], "der nächste Song steht bereit")
+        player.resume()
+        player.songEnded()
+        XCTAssertTrue(player.isPlaying, "danach läuft es normal weiter")
+        XCTAssertEqual(player.queue.current, ids[2])
     }
 
     func testMissingFileIsSkipped() throws {
