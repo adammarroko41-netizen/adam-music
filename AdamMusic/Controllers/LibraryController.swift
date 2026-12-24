@@ -546,6 +546,10 @@ extension LibraryController {
         for i in 1...5 {
             try? AudioFixture.writeSilence(to: music.appendingPathComponent("Test Song \(i) - Test Artist.wav"), seconds: 120)
         }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-long-title") {
+            try? AudioFixture.writeSilence(to: music.appendingPathComponent(
+                "Ein sehr langer Songtitel der nicht in eine Zeile passt - Test Artist.wav"), seconds: 120)
+        }
         return LibraryController(store: Store(directory: base.appendingPathComponent("Store", isDirectory: true)), localRoot: music)
     }
 }

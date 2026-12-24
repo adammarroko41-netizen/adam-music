@@ -67,6 +67,7 @@ final class QueueSwipeUITests: XCTestCase {
         shuffle.tap()
         waitFor(shuffle, value: "aus")
         require(app.staticTexts["qualityLabel"].waitForExistence(timeout: 5), "Qualitätsanzeige fehlt")
+        shot("warteschlange")
 
         // ∞ and crossfade switch on and back off (settings persist across launches).
         for id in ["autoplayButton", "crossfadeButton"] {
@@ -89,6 +90,8 @@ final class QueueSwipeUITests: XCTestCase {
         // … and off again through the „•••“ menu.
         tapWhenReady(app.buttons["moreButton"], "•••-Knopf im Player fehlt")
         tapWhenReady(app.buttons["menu.sleepTimer"], "Menüpunkt Sleeptimer fehlt")
+        require(app.buttons["sleep.startCustom"].waitForExistence(timeout: 5), "Eigene Zeit fehlt")
+        shot("sleeptimer")
         tapWhenReady(app.buttons["Timer aus"], "Menüpunkt Timer aus fehlt")
         require(waitUntilGone(indicator), "Sleep-Timer läuft nach „Timer aus“ weiter")
 
@@ -153,6 +156,7 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
         tapWhenReady(app.navigationBars.buttons["Bibliothek"], "Zurück zur Bibliothek fehlt")
         require(app.buttons["newest.Unbekanntes Album"].waitForExistence(timeout: 10), "Zuletzt hinzugefügt fehlt")
+        shot("bibliothek")
         app.swipeUp()
         require(app.buttons["recent.Unbekanntes Album"].waitForExistence(timeout: 10), "Zuletzt gespielt fehlt")
 
@@ -227,7 +231,7 @@ final class QueueSwipeUITests: XCTestCase {
     /// Words in any order, what was opened shows up under „Zuletzt gesucht“ and can be cleared.
     func testSearchRemembersWhatWasOpened() {
         app = XCUIApplication()
-        app.launchArguments = ["-uitest-library"]
+        app.launchArguments = ["-uitest-library", "-uitest-long-title"]
         app.launch()
         require(app.buttons["Songs"].waitForExistence(timeout: 20), "Songs-Eintrag fehlt")
         app.tabBars.buttons["Suche"].tap()
@@ -238,6 +242,7 @@ final class QueueSwipeUITests: XCTestCase {
         let artist = app.buttons["search.artist.Test Artist"]
         tapWhenReady(artist, "Künstler wird bei vertauschten Wörtern nicht gefunden")
         tapWhenReady(app.buttons["artistAlbum.Unbekanntes Album"], "Künstlerseite öffnet nicht")
+        shot("album")
         tapWhenReady(app.buttons["albumArtist"], "Künstler auf der Albumseite nicht antippbar")
         require(app.navigationBars["Test Artist"].waitForExistence(timeout: 5), "Albumseite führt nicht zum Künstler")
 
@@ -248,9 +253,35 @@ final class QueueSwipeUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
         let clear = app.buttons["clearSearches"]
         require(clear.waitForExistence(timeout: 5), "Zuletzt gesucht fehlt")
+        shot("zuletzt-gesucht")
         XCTAssertTrue(artist.exists, "Test Artist steht nicht unter Zuletzt gesucht")
         clear.tap()
         require(artist.waitForNonExistence(timeout: 5), "Löschen leert die Liste nicht")
+
+        // A long title in the player, and from there to the artist.
+        tapWhenReady(field, "Suchfeld fehlt")
+        field.typeText("langer")
+        tapWhenReady(app.buttons["search.song.Ein sehr langer Songtitel der nicht in eine Zeile passt"], "Langer Titel nicht gefunden")
+        shot("suche")
+        let mini = app.buttons["Nächster Titel"]
+        tapWhenReady(app.buttons["Pause"], "Pause-Knopf im Mini-Player fehlt")
+        openPlayer(from: mini)
+        let playerArtist = app.buttons["playerArtist"]
+        require(playerArtist.waitForExistence(timeout: 10), "Künstler im Player fehlt")
+        shot("player")
+        sleep(4)
+        shot("player-titel-laeuft")
+        tapWhenReady(playerArtist, "Künstler im Player nicht antippbar")
+        require(app.navigationBars["Test Artist"].waitForExistence(timeout: 10), "Künstler im Player öffnet nicht die Künstlerseite")
+        shot("kuenstler")
+    }
+
+    /// Kept in the test result, so a run also shows how the screens look.
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Taps the title area of the mini player, left of its buttons.

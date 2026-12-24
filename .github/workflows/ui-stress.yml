@@ -60,6 +60,15 @@ jobs:
             -destination "id=$SIM_ID" -only-testing:"AdamMusicUITests/${{ matrix.test }}" \
             "${REPEAT[@]}" \
             -resultBundlePath build/ui-stress.xcresult | tee build/raw.log | xcbeautify --renderer github-actions
+      - name: Bildschirmfotos
+        if: always() && inputs.iterations == '1'
+        run: xcrun xcresulttool export attachments --path build/ui-stress.xcresult --output-path build/shots
+      - name: Bildschirmfotos hochladen
+        if: always() && inputs.iterations == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilder-${{ strategy.job-index }}
+          path: build/shots
       - name: Schrittzeiten
         if: always()
         run: |
