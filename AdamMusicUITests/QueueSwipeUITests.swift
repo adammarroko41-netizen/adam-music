@@ -274,6 +274,17 @@ final class QueueSwipeUITests: XCTestCase {
         tapWhenReady(playerArtist, "Künstler im Player nicht antippbar")
         require(app.navigationBars["Test Artist"].waitForExistence(timeout: 10), "Künstler im Player öffnet nicht die Künstlerseite")
         shot("kuenstler")
+
+        // A single entry goes away with a swipe.
+        app.tabBars.buttons["Suche"].tap()
+        tapWhenReady(field, "Suchfeld fehlt")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+        require(clear.waitForExistence(timeout: 5), "Zuletzt gesucht fehlt nach dem Song")
+        let song = app.buttons["search.song.Ein sehr langer Songtitel der nicht in eine Zeile passt"]
+        require(song.waitForExistence(timeout: 5), "Song fehlt unter Zuletzt gesucht")
+        song.swipeLeft()
+        tapWhenReady(app.buttons["Entfernen"], "Entfernen fehlt nach dem Wischen")
+        require(song.waitForNonExistence(timeout: 5), "Song ist nach dem Entfernen noch da")
     }
 
     /// Kept in the test result, so a run also shows how the screens look.

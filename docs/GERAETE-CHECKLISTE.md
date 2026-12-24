@@ -39,6 +39,6 @@ Diese Punkte kann nur ein echtes iPhone prüfen. Bitte abhaken und Auffälliges 
 - [ ] Lautstärkebalken: beide Lautsprecher-Symbole auf gleicher Höhe wie der Balken
 - [ ] Nach dem Update auf 1.5: Songs werden einmal neu eingelesen, danach steht im Player unter dem Zeitbalken die Qualität (z. B. „FLAC 24 Bit / 96 kHz“)
 - [ ] Bekannter Dolby-Atmos-Song (.m4a, .ec3) → Player zeigt „Dolby Atmos“, Song hat das Abzeichen und steht in der Playlist „Dolby Atmos“; Ton prüfen
-- [ ] Suche: Song, Album und Künstler antippen → stehen danach unter „Zuletzt gesucht“, auch nach App-Neustart; *Löschen* leert die Liste
+- [ ] Suche: Song, Album und Künstler antippen → stehen danach unter „Zuletzt gesucht“, auch nach App-Neustart; Wischen nach links entfernt einen Eintrag, *Löschen* alle
 - [ ] Langer Songtitel läuft im Player durch
 - [ ] Sleeptimer → *Ende des Songs* → Musik stoppt nach diesem Song; *Eigene Zeit …* lässt sich einstellen
