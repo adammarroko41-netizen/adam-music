@@ -362,6 +362,8 @@ struct PlayShuffleButtons: View {
                 Label("Zufällig", systemImage: "shuffle").frame(maxWidth: .infinity)
             }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .buttonStyle(.bordered)
         .controlSize(.large)
         .disabled(ids.isEmpty)

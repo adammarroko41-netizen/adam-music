@@ -69,7 +69,7 @@ struct LibraryHomeView: View {
                 AlbumRow(albums: library.index.newestAlbums, idPrefix: "newest", size: 110) { router.libraryPath.append(.album($0.id)) }
                     .listRowSeparator(.hidden)
             } header: {
-                Text("Zuletzt hinzugefügt").font(.title2.bold()).foregroundStyle(.primary).textCase(nil)
+                Text("Zuletzt hinzugefügt").font(.title2.bold()).foregroundStyle(Color.primary).textCase(nil)
             }
         }
     }
@@ -94,7 +94,7 @@ struct LibraryHomeView: View {
                 .padding(.vertical, 8)
                 .listRowSeparator(.hidden)
             } header: {
-                Text("Zuletzt gespielt").font(.title2.bold()).foregroundStyle(.primary).textCase(nil)
+                Text("Zuletzt gespielt").font(.title2.bold()).foregroundStyle(Color.primary).textCase(nil)
             }
         }
     }
@@ -307,7 +307,7 @@ struct SearchView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Zuletzt gesucht").font(.title3.bold()).foregroundStyle(.primary)
+                        Text("Zuletzt gesucht").font(.title3.bold()).foregroundStyle(Color.primary)
                         Spacer()
                         Button("Löschen") { library.clearSearches() }
                             .font(.body).accessibilityIdentifier("clearSearches")
@@ -329,6 +329,7 @@ struct SearchView: View {
         .listStyle(.plain)
         .navigationTitle("Suche")
         .searchable(text: $query, prompt: "Songs, Alben, Künstler")
+        .scrollDismissesKeyboard(.immediately)
         .overlay {
             if !q.isEmpty && songs.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty {
                 ContentUnavailableView.search(text: query)
@@ -342,8 +343,14 @@ struct SearchView: View {
     // MARK: Rows, the same for results and „Zuletzt gesucht“. Every tap is remembered.
 
     private func open(_ item: RecentItem, _ route: LibraryRoute) {
-        library.noteSearched(item)
+        remember(item)
         router.searchPath.append(route)
+    }
+
+    /// Also puts the keyboard away, it would cover the mini player.
+    private func remember(_ item: RecentItem) {
+        library.noteSearched(item)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func artistRow(_ artist: Artist) -> some View {
@@ -370,7 +377,7 @@ struct SearchView: View {
 
     private func songRow(_ track: Track, play: @escaping () -> Void) -> some View {
         Button {
-            library.noteSearched(.song(track.id))
+            remember(.song(track.id))
             play()
         } label: { SongRow(track: track) }
             .buttonStyle(.plain)
