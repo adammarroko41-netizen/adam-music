@@ -307,7 +307,7 @@ struct SearchView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Zuletzt gesucht").font(.title3.bold()).foregroundStyle(Color.primary)
+                        title("Zuletzt gesucht")
                         Spacer()
                         Button("Löschen") { library.clearSearches() }
                             .font(.body).accessibilityIdentifier("clearSearches")
@@ -315,15 +315,15 @@ struct SearchView: View {
                     .textCase(nil)
                 }
             }
-            if !artists.isEmpty { Section("Künstler") { ForEach(artists) { artistRow($0) } } }
-            if !albums.isEmpty { Section("Alben") { ForEach(albums) { albumRow($0) } } }
-            if !playlists.isEmpty { Section("Playlists") { ForEach(playlists) { playlistRow($0) } } }
+            if !artists.isEmpty { Section { ForEach(artists) { artistRow($0) } } header: { title("Künstler") } }
+            if !albums.isEmpty { Section { ForEach(albums) { albumRow($0) } } header: { title("Alben") } }
+            if !playlists.isEmpty { Section { ForEach(playlists) { playlistRow($0) } } header: { title("Playlists") } }
             if !songs.isEmpty {
-                Section("Songs") {
+                Section {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { i, track in
                         songRow(track) { player.play(ids: songs.map(\.id), startAt: i, contextName: "Suche") }
                     }
-                }
+                } header: { title("Songs") }
             }
         }
         .listStyle(.plain)
@@ -338,6 +338,10 @@ struct SearchView: View {
                                        description: Text("Was du in der Suche antippst, steht danach hier."))
             }
         }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil)
     }
 
     // MARK: Rows, the same for results and „Zuletzt gesucht“. Every tap is remembered.
