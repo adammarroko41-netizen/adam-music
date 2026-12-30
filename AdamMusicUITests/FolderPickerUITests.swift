@@ -25,8 +25,8 @@ final class FolderPickerUITests: XCTestCase {
         tap(app.buttons["settings.importBackup"], "Import fehlt")
         openBackupsFolder()
         tap(item("AR"), ".m3u8-Datei fehlt oder ist nicht wählbar")
-        let open = picker.buttons["Open"].firstMatch
-        if open.waitForExistence(timeout: 3), open.isHittable { open.tap() }
+        // Several files can be chosen, so the picker waits for „Open“.
+        tap(picker.buttons["Open"].firstMatch, "Öffnen fehlt in der Dateiauswahl")
         confirm("1 Playlist importiert.")
 
         app.tabBars.buttons["Bibliothek"].tap()
@@ -62,7 +62,7 @@ final class FolderPickerUITests: XCTestCase {
     }
 
     private func tap(_ element: XCUIElement, _ message: String) {
-        let ready = NSPredicate(format: "exists == true AND hittable == true")
+        let ready = NSPredicate(format: "exists == true AND hittable == true AND enabled == true")
         require(XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: 15) == .completed, message)
         element.tap()
     }
