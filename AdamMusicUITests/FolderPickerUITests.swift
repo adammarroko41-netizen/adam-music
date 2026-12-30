@@ -19,14 +19,14 @@ final class FolderPickerUITests: XCTestCase {
 
         tap(app.buttons["settings.addFolder"], "Ordner hinzufügen fehlt")
         openBackupsFolder()
-        tap(picker.buttons["Open"].firstMatch, "Öffnen fehlt in der Ordnerauswahl")
+        open()
         confirm("„backups“ hinzugefügt: 1 Playlist gefunden.")
 
         tap(app.buttons["settings.importBackup"], "Import fehlt")
         openBackupsFolder()
         tap(item("AR"), ".m3u8-Datei fehlt oder ist nicht wählbar")
         // Several files can be chosen, so the picker waits for „Open“.
-        tap(picker.buttons["Open"].firstMatch, "Öffnen fehlt in der Dateiauswahl")
+        open()
         confirm("1 Playlist importiert.")
 
         app.tabBars.buttons["Bibliothek"].tap()
@@ -50,6 +50,15 @@ final class FolderPickerUITests: XCTestCase {
             if browse.exists, browse.isHittable { browse.tap() }
         }
         require(false, "Ordner backups in der Auswahl nicht erreicht: \(steps)")
+    }
+
+    /// iOS swallows a tap on „Open“ while its toolbar still changes, so tap again as long as the picker is there.
+    private func open() {
+        let button = picker.buttons["Open"].firstMatch
+        tap(button, "Öffnen fehlt in der Auswahl")
+        for _ in 0..<4 where !app.alerts.firstMatch.waitForExistence(timeout: 4) {
+            if button.exists, button.isHittable { button.tap() }
+        }
     }
 
     private func item(_ name: String) -> XCUIElement {
