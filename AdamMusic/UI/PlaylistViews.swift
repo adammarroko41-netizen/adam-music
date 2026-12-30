@@ -111,6 +111,12 @@ struct PlaylistDetailView: View {
                     }
                 case .folder, .file:
                     hideButton(playlist)
+                    if library.isSavedCopy(playlist) {
+                        Button(role: .destructive) { confirmDelete = true } label: {
+                            Label("Löschen", systemImage: "trash")
+                        }
+                        Text("In der App gespeichert, unabhängig vom Musikordner.")
+                    }
                 case .atmos:
                     hideButton(playlist)
                     Text("Enthält automatisch alle Songs in Dolby Atmos.")
@@ -145,7 +151,8 @@ struct PlaylistDetailView: View {
         }
         .confirmationDialog("„\(playlist.name)“ löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Playlist löschen", role: .destructive) {
-                if let id = ownID(playlist) { library.deletePlaylist(id); dismiss() }
+                if let id = ownID(playlist) { library.deletePlaylist(id) } else { library.deleteSavedCopy(playlist) }
+                dismiss()
             }
         } message: {
             Text("Die Songs selbst bleiben in der Bibliothek.")

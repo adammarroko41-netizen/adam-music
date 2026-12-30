@@ -21,7 +21,10 @@ Mini- und Vollbild-Player kommen von [LNPopupUI](https://github.com/LeoNatan/LNP
    oben rechts dreht sich dann ein Kreis). Das Original bleibt unverändert.
 3. Playlists: Exportiert SpotiFLAC eine Playlist als **.m3u8** in den SpotiFLAC-Ordner, erscheint sie automatisch
    mit dem Dateinamen als Namen (z. B. `mix.m3u8` → „mix“) und in derselben Reihenfolge. Alternativ ein
-   SpotiFLAC-Backup (ohne Erweiterungen/Geheimnisse) über *Einstellungen → Backup importieren*.
+   SpotiFLAC-Backup (ohne Erweiterungen/Geheimnisse) über
+   *Einstellungen → Backup oder Playlists importieren*; dort lassen sich auch einzelne .m3u8-Dateien auswählen.
+   Adam Music behält eine eigene Kopie der Playlists, falls der Ordner gewechselt oder geleert wird, und legt bei
+   Änderungen selbst Sicherungen an (*Dateien-App → Adam Music → Sicherungen*).
 4. Song nach rechts wischen = **Als Nächstes** (Platz 1, 2, 3 …). Dasselbe geht über **•••** →
    *Zur Warteschlange hinzufügen*. Zurück von Platz 2 auf 1 und wieder Weiter spielt Platz 2, nicht Platz 3.
 5. Player: Mini-Player antippen oder hochwischen, Herunterwischen schließt. Mond = Sleep-Timer (blendet am Ende aus),

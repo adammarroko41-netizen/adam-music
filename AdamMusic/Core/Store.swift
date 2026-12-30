@@ -43,6 +43,8 @@ struct UserData: Codable, Equatable {
     var recentSearches: [RecentItem] = []
     /// Hidden playlists from the backup and the automatic one: `ResolvedPlaylist.key` → name shown in the settings.
     var hiddenPlaylists: [String: String] = [:]
+    /// Copies of playlists from files and folders, so they outlive their folder.
+    var savedPlaylists: [SavedPlaylist] = []
 
     /// What a backup file holds: no folder permissions (only valid on this iPhone) and no pictures.
     var forBackup: UserData {
@@ -64,6 +66,7 @@ struct UserData: Codable, Equatable {
         playlistAdditions.merge(other.playlistAdditions) { mine, theirs in mine + theirs.filter { !mine.contains($0) } }
         playlistNames.merge(other.playlistNames) { mine, _ in mine }
         hiddenPlaylists.merge(other.hiddenPlaylists) { mine, _ in mine }
+        savedPlaylists += other.savedPlaylists.filter { list in !savedPlaylists.contains { $0.id == list.id } }
     }
 }
 
@@ -85,6 +88,7 @@ extension UserData {
         playlistNames = try c.decodeIfPresent([String: String].self, forKey: .playlistNames) ?? [:]
         recentSearches = try c.decodeIfPresent([RecentItem].self, forKey: .recentSearches) ?? []
         hiddenPlaylists = try c.decodeIfPresent([String: String].self, forKey: .hiddenPlaylists) ?? [:]
+        savedPlaylists = try c.decodeIfPresent([SavedPlaylist].self, forKey: .savedPlaylists) ?? []
     }
 }
 

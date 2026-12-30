@@ -66,7 +66,7 @@ enum PlaylistResolver {
     }
 
     static func resolve(own: [OwnPlaylist], imported: [ImportedPlaylist], folders: [FolderPlaylist],
-                        files: [M3UPlaylist] = [], fileIDs: [String: SongID] = [:],
+                        files: [M3UPlaylist] = [], saved: [SavedPlaylist] = [], fileIDs: [String: SongID] = [:],
                         additions: [String: [SongID]] = [:], names: [String: String] = [:],
                         index: LibraryIndex) -> [ResolvedPlaylist] {
         /// Songs added in the app go after the imported ones.
@@ -78,6 +78,21 @@ enum PlaylistResolver {
                 return entry
             }
         }
+        func items(_ entries: [M3UPlaylist.Entry]) -> [PlaylistItem] {
+            entries.map { entry in
+                let title = entry.title ?? FilenameParser.parse(entry.fileName).title
+                let artist = entry.artist ?? FilenameParser.parse(entry.fileName).artist
+                // File name first (exact file), then title + artist + duration like the backup.
+                let id = fileIDs[M3UPlaylist.fileKey(entry.fileName)].flatMap { index.byID[$0] != nil ? $0 : nil }
+                    ?? match(ImportedEntry(title: title, artist: artist, durationSeconds: entry.duration), in: index)
+                return id.map { item(for: $0, in: index) } ?? PlaylistItem(songID: nil, title: title, artist: artist)
+            }
+        }
+        // A saved folder joins the backup playlist of the same name, like a live one.
+        let importedNames = Set(imported.map { Normalizer.norm($0.name) })
+        let savedFolders = saved.filter { $0.kind == .folder }
+        let folders = folders + savedFolders.filter { importedNames.contains(Normalizer.norm($0.name)) }
+            .map { FolderPlaylist(name: $0.name, songs: items($0.entries).compactMap(\.songID)) }
         var result = own.map { playlist in
             ResolvedPlaylist(id: "own:\(playlist.id.uuidString)", name: playlist.name, source: .own(playlist.id),
                              items: playlist.songs.map { item(for: $0, in: index) })
@@ -100,17 +115,15 @@ enum PlaylistResolver {
             result.append(ResolvedPlaylist(id: "folder:\(folder.name)", name: folder.name, source: .folder,
                                            items: withAdditions(folder.songs.map { item(for: $0, in: index) }, .folder, folder.name)))
         }
-        for playlist in files {
-            let items = playlist.entries.map { entry -> PlaylistItem in
-                let title = entry.title ?? FilenameParser.parse(entry.fileName).title
-                let artist = entry.artist ?? FilenameParser.parse(entry.fileName).artist
-                // File name first (exact file), then title + artist + duration like the backup.
-                let id = fileIDs[M3UPlaylist.fileKey(entry.fileName)].flatMap { index.byID[$0] != nil ? $0 : nil }
-                    ?? match(ImportedEntry(title: title, artist: artist, durationSeconds: entry.duration), in: index)
-                return id.map { item(for: $0, in: index) } ?? PlaylistItem(songID: nil, title: title, artist: artist)
-            }
+        for playlist in savedFolders where !importedNames.contains(Normalizer.norm(playlist.name)) {
+            result.append(ResolvedPlaylist(id: playlist.id, name: playlist.name, source: .folder,
+                                           items: withAdditions(items(playlist.entries), .folder, playlist.name)))
+        }
+        let fileLists = files.map { (name: $0.name, entries: $0.entries) }
+            + saved.filter { $0.kind == .file }.map { (name: $0.name, entries: $0.entries) }
+        for playlist in fileLists {
             result.append(ResolvedPlaylist(id: "file:\(playlist.name)", name: playlist.name, source: .file,
-                                           items: withAdditions(items, .file, playlist.name)))
+                                           items: withAdditions(items(playlist.entries), .file, playlist.name)))
         }
         let atmos = index.tracks.filter(\.isAtmos)
         if !atmos.isEmpty {

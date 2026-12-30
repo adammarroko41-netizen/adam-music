@@ -90,9 +90,33 @@ final class LibraryController {
                                          size: track.fileSize, modified: track.modified)
     }
 
-    func rescan() async {
-        guard !isScanning else { return }
-        isScanning = true
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var scanAgain = false
+
+    /// One scan at a time; a call during a scan waits for it. `foldersChanged`: the running scan does not know the
+    /// new folder yet, so it goes round once more.
+    func rescan(foldersChanged: Bool = false) async {
+        if let scanTask {
+            if foldersChanged { scanAgain = true }
+            await scanTask.value
+        } else {
+            isScanning = true
+            let task = Task {
+                repeat {
+                    scanAgain = false
+                    await scanOnce()
+                } while scanAgain
+                isScanning = false
+                scanTask = nil
+                writeAutomaticBackup()
+            }
+            scanTask = task
+            await task.value
+        }
+        await convertOggFiles()
+    }
+
+    private func scanOnce() async {
         if let root = spotiflacRoot, (try? root.checkResourceIsReachable()) != true {
             spotiflacRoot = nil
             folderAccessLost = true
@@ -118,20 +142,152 @@ final class LibraryController {
         progress = nil
         // Folder unreachable: keep showing what we knew instead of an empty library.
         let scannedKinds = Set(scanRoots.map(\.kind))
-        let known = Set([RootKind.spotiflac] + userData.extraFolders.map(\.kind))
+        let known = Set([RootKind.spotiflac, .local] + userData.extraFolders.map(\.kind))
         let kept = cache.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
-        let updated = Track.separatingAtmos(scanned + kept)
+        // A folder removed during the scan must not come back with its results.
+        let updated = Track.separatingAtmos(scanned.filter { known.contains($0.root) } + kept)
         OggConverter.removeAll(in: converted, except: Set(updated.compactMap { convertedURL(for: $0)?.lastPathComponent }))
         // An unreachable folder keeps its known playlists, like its songs.
-        let updatedLists = lists + playlistFiles.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
+        let updatedLists = lists.filter { known.contains($0.root) }
+            + playlistFiles.filter { !scannedKinds.contains($0.root) && known.contains($0.root) }
         if updated != files || updatedLists != playlistFiles {
+            let before = livePlaylists()
             files = updated
             playlistFiles = updatedLists
             try? store.save(IndexCache(files: files, playlistFiles: playlistFiles))
+            // One deleted playlist file is meant to go. All files (or all folders) gone at once means they were
+            // moved or SpotiFLAC was reinstalled: keep them.
+            let now = Set(livePlaylists().map(\.id))
+            for kind in [SavedPlaylist.Kind.file, .folder] {
+                let lists = before.filter { $0.kind == kind }
+                if lists.count >= 2, !lists.contains(where: { now.contains($0.id) }) { keep(lists) }
+            }
             rebuild()
         }
-        isScanning = false
-        await convertOggFiles()
+        dropSupersededCopies()
+    }
+
+    // MARK: Copies of playlists from files and folders
+
+    /// Every playlist the folders supply right now, hidden ones included.
+    private func livePlaylists(root: RootKind? = nil) -> [SavedPlaylist] {
+        var seen = Set<String>()
+        let fromFiles = playlistFiles.filter { root == nil || $0.root == root }
+            .map { SavedPlaylist(kind: .file, name: $0.name, entries: $0.entries) }
+        guard root == nil || root == .spotiflac else { return fromFiles.filter { seen.insert($0.id).inserted } }
+        let byID = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let fromFolders = LibraryIndex.folderPlaylists(files: files, hidden: []).map { folder in
+            SavedPlaylist(kind: .folder, name: folder.name, entries: folder.songs.compactMap { byID[$0] }.map {
+                M3UPlaylist.Entry(fileName: ($0.relativePath as NSString).lastPathComponent, title: $0.title,
+                                  artist: $0.artist, duration: $0.duration > 0 ? $0.duration : nil)
+            })
+        }
+        return (fromFolders + fromFiles).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Newer copies replace older ones of the same playlist.
+    private func keep(_ lists: [SavedPlaylist]) {
+        for list in lists {
+            if let i = userData.savedPlaylists.firstIndex(where: { $0.id == list.id }) {
+                userData.savedPlaylists[i] = list
+            } else {
+                userData.savedPlaylists.append(list)
+            }
+        }
+        persist()
+    }
+
+    /// Once a folder supplies a playlist again, that one counts.
+    private func dropSupersededCopies() {
+        guard !userData.savedPlaylists.isEmpty else { return }
+        let live = Set(livePlaylists().map(\.id))
+        guard userData.savedPlaylists.contains(where: { live.contains($0.id) }) else { return }
+        userData.savedPlaylists.removeAll { live.contains($0.id) }
+        changed()
+    }
+
+    /// Only a copy in the app: it can be deleted, while one from a folder can only be hidden.
+    func isSavedCopy(_ playlist: ResolvedPlaylist) -> Bool {
+        let live = Set(livePlaylists().map(\.id))
+        return !live.contains(playlist.id) && userData.savedPlaylists.contains { $0.id == playlist.id }
+    }
+
+    func deleteSavedCopy(_ playlist: ResolvedPlaylist) {
+        userData.savedPlaylists.removeAll { $0.id == playlist.id }
+        changed()
+    }
+
+    /// Any mix of .m3u/.m3u8 playlists, a SpotiFLAC backup (.zip) and a backup of this app (.json).
+    func importBackupFiles(_ urls: [URL]) async {
+        var results: [String] = []
+        func collect() {
+            if let text = message { results.append(text) }
+            message = nil
+        }
+        message = nil
+        let lists = urls.filter { M3UPlaylist.extensions.contains($0.pathExtension.lowercased()) }
+        if !lists.isEmpty {
+            await importPlaylists(lists)
+            collect()
+        }
+        for url in urls where !lists.contains(url) {
+            if url.pathExtension.lowercased() == "json" { restoreBackup(from: url) } else { await importBackup(from: url) }
+            collect()
+        }
+        message = results.isEmpty ? nil : results.joined(separator: "\n")
+    }
+
+    func importPlaylists(_ urls: [URL]) async {
+        let read = await Task.detached(priority: .userInitiated) {
+            urls.compactMap { url -> M3UPlaylist? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return FolderAccess.readPlaylist(url)
+            }
+        }.value.filter { !$0.entries.isEmpty }
+        guard !read.isEmpty else {
+            message = "In diesen Dateien wurden keine Playlists gefunden."
+            return
+        }
+        keep(read.map { SavedPlaylist(kind: .file, name: $0.name, entries: $0.entries) })
+        // Importing a hidden playlist means wanting to see it.
+        for list in read { userData.hiddenFolders.remove(list.name) }
+        changed()
+        let ids = Set(read.map { "file:" + $0.name })
+        let missing = playlists.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.items.filter(\.isMissing).count }
+        message = "\(ids.count) \(ids.count == 1 ? "Playlist" : "Playlists") importiert"
+            + (read.count < urls.count ? " (\(urls.count - read.count) Dateien waren leer oder nicht lesbar)" : "")
+            + (missing > 0 ? ", \(missing) Songs nicht gefunden." : ".")
+    }
+
+    // MARK: Automatic backup
+
+    /// In the app's folder in the Files app („Adam Music → Sicherungen“).
+    var automaticBackupDirectory: URL { localRoot.appendingPathComponent("Sicherungen", isDirectory: true) }
+    static let automaticBackupLimit = 10
+
+    /// At most one a day and only if something changed; the ten newest stay. An older state survives a loss that way.
+    func writeAutomaticBackup(now: Date = Date()) {
+        let day = now.formatted(.iso8601.year().month().day())
+        let file = automaticBackupDirectory.appendingPathComponent("Adam Music Sicherung \(day).json")
+        let manager = FileManager.default
+        guard !manager.fileExists(atPath: file.path) else { return }
+        let content = backupContent()
+        guard !content.favorites.isEmpty || !content.ownPlaylists.isEmpty || !content.importedPlaylists.isEmpty
+                || !content.savedPlaylists.isEmpty else { return }
+        func existing() -> [URL] {
+            ((try? manager.contentsOfDirectory(at: automaticBackupDirectory, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix("Adam Music Sicherung ") && $0.pathExtension == "json" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
+        if let last = existing().last, let raw = try? Data(contentsOf: last),
+           let previous = try? JSONDecoder().decode(UserData.self, from: raw), previous == content { return }
+        guard let data = try? JSONEncoder().encode(content) else { return }
+        do {
+            try manager.createDirectory(at: automaticBackupDirectory, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        } catch { return }
+        for old in existing().dropLast(Self.automaticBackupLimit) { try? manager.removeItem(at: old) }
     }
 
     /// Makes the playable copy of every Ogg song that has none yet, one after another, after the scan has
@@ -219,14 +375,28 @@ final class LibraryController {
             message = "Der Ordner konnte nicht gespeichert werden."
             return
         }
-        if spotiflacRoot != url { files.removeAll { $0.root == .spotiflac } }
+        var kept = Set<String>()
+        if spotiflacRoot != url {
+            // The new folder may not hold the playlists of the old one. If it is the old one's subfolder with the songs,
+            // „all songs of that subfolder“ is no playlist any more.
+            let lists = livePlaylists(root: .spotiflac).filter { $0.kind == .file || $0.name != url.lastPathComponent }
+            keep(lists)
+            kept = Set(lists.map(\.id))
+            files.removeAll { $0.root == .spotiflac }
+            playlistFiles.removeAll { $0.root == .spotiflac }
+        }
         spotiflacRoot = url
         folderAccessLost = false
-        persist()
-        await rescan()
+        changed()
+        await rescan(foldersChanged: true)
+        let stillCopies = userData.savedPlaylists.filter { kept.contains($0.id) }.count
+        if stillCopies > 0 {
+            message = "\(stillCopies) \(stillCopies == 1 ? "Playlist" : "Playlists") aus dem bisherigen Ordner \(stillCopies == 1 ? "bleibt" : "bleiben") erhalten."
+        }
     }
 
-    /// Extra folder with more music (not from SpotiFLAC). Its songs join the library; it makes no playlists.
+    /// Extra folder with more music (not from SpotiFLAC). Its songs and .m3u8 playlists join the library;
+    /// its subfolders make no playlists.
     func addFolder(_ url: URL) async {
         _ = url.startAccessingSecurityScopedResource()
         func key(_ u: URL?) -> String? { u?.resolvingSymlinksInPath().standardizedFileURL.path }
@@ -244,7 +414,9 @@ final class LibraryController {
         userData.extraFolders.append(folder)
         extraRoots[folder.id] = url
         persist()
-        await rescan()
+        await rescan(foldersChanged: true)
+        let lists = playlistFiles.filter { $0.root == folder.kind }.count
+        if lists > 0 { message = "„\(folder.name)“ hinzugefügt: \(lists) \(lists == 1 ? "Playlist" : "Playlists") gefunden." }
     }
 
     /// Single files from the Files app are copied into the app's own folder, so they stay playable without a bookmark.
@@ -285,12 +457,15 @@ final class LibraryController {
         (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
     }
 
+    /// Its songs go, its playlists stay as copies in the app.
     func removeFolder(_ id: UUID) {
+        keep(livePlaylists(root: .extra(id)))
         userData.extraFolders.removeAll { $0.id == id }
         extraRoots[id] = nil
         files.removeAll { $0.root == .extra(id) }
         playlistFiles.removeAll { $0.root == .extra(id) }
         try? store.save(IndexCache(files: files, playlistFiles: playlistFiles))
+        dropSupersededCopies()
         changed()
     }
 
@@ -327,6 +502,8 @@ final class LibraryController {
             let lists = try await Task.detached(priority: .userInitiated) {
                 try SpotiflacBackupReader.read(zipAt: url)
             }.value
+            // An empty backup (e.g. from a freshly installed SpotiFLAC) must not wipe the last import.
+            guard !lists.isEmpty else { throw BackupError.noPlaylistsFound }
             userData.importedPlaylists = lists
             changed()
             let missing = playlists.filter { $0.source == .backup }.reduce(0) { $0 + $1.items.filter(\.isMissing).count }
@@ -485,7 +662,16 @@ final class LibraryController {
 
     // MARK: Backup of favourites and playlists
 
-    func backupData() -> Data { (try? JSONEncoder().encode(userData.forBackup)) ?? Data() }
+    /// Playlists from files and folders are written out as well, so a backup really holds all of them.
+    private func backupContent() -> UserData {
+        var content = userData.forBackup
+        let live = livePlaylists()
+        let ids = Set(live.map(\.id))
+        content.savedPlaylists = live + content.savedPlaylists.filter { !ids.contains($0.id) }
+        return content
+    }
+
+    func backupData() -> Data { (try? JSONEncoder().encode(backupContent())) ?? Data() }
 
     func restoreBackup(from url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -499,7 +685,9 @@ final class LibraryController {
         }
         userData.merge(backup)
         changed()
-        message = "Sicherung eingelesen: \(backup.favorites.count) Favoriten, \(backup.ownPlaylists.count) eigene Playlists."
+        dropSupersededCopies()
+        let lists = backup.ownPlaylists.count + backup.importedPlaylists.count + backup.savedPlaylists.count
+        message = "Sicherung eingelesen: \(backup.favorites.count) Favoriten, \(lists) \(lists == 1 ? "Playlist" : "Playlists")."
     }
 
     func markUnplayable(_ id: SongID) { unplayable.insert(id) }
@@ -525,10 +713,15 @@ final class LibraryController {
 
     private func rebuild() {
         index = LibraryIndex(files: files)
+        let live = Set(livePlaylists().map(\.id))
+        // The same file name in two folders is one playlist; two entries with one id would confuse the lists.
+        var names = Set<String>()
+        let lists = playlistFiles.filter { !userData.hiddenFolders.contains($0.name) && names.insert($0.name).inserted }
         playlists = PlaylistResolver.resolve(
             own: userData.ownPlaylists, imported: userData.importedPlaylists,
             folders: LibraryIndex.folderPlaylists(files: files, hidden: userData.hiddenFolders),
-            files: playlistFiles.filter { !userData.hiddenFolders.contains($0.name) },
+            files: lists,
+            saved: userData.savedPlaylists.filter { !live.contains($0.id) && !userData.hiddenFolders.contains($0.name) },
             fileIDs: Dictionary(files.map { (M3UPlaylist.fileKey(($0.relativePath as NSString).lastPathComponent), $0.id) },
                                 uniquingKeysWith: { first, _ in first }),
             additions: userData.playlistAdditions, names: userData.playlistNames,

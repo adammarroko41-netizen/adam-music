@@ -12,21 +12,31 @@ private struct BackupFile: FileDocument {
 
 /// Music folders (SpotiFLAC plus any number of others), the SpotiFLAC backup and playback settings.
 struct SettingsView: View {
-    private enum Pick { case spotiflac, extra, backup, restore }
+    private enum Pick { case spotiflac, extra, backup }
 
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
-    @State private var pick: Pick?
+    /// Stays set when the picker closes: the result may arrive after that, and then still has to know what it is for.
+    @State private var pick = Pick.spotiflac
+    @State private var showPicker = false
     @State private var pickFiles = false
     @State private var backupFile: BackupFile?
 
     /// Ogg is not always filed under „audio“ by iOS, so its extensions are named as well.
     private static let importTypes: [UTType] = [.audio] + OggPacketReader.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
+    /// Everything that holds playlists goes through one button, so no file is greyed out for the wrong one.
+    private static let backupTypes: [UTType] = [.zip, .json, .m3uPlaylist]
+        + M3UPlaylist.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
+
+    private func choose(_ pick: Pick) {
+        self.pick = pick
+        showPicker = true
+    }
 
     var body: some View {
         Form {
             Section {
-                Button { pick = .spotiflac } label: {
+                Button { choose(.spotiflac) } label: {
                     folderRow(name: library.spotiflacRoot?.lastPathComponent ?? "Nicht gewählt", detail: "SpotiFLAC",
                               icon: "folder.fill", lost: library.folderAccessLost)
                 }
@@ -37,7 +47,7 @@ struct SettingsView: View {
                             Button("Entfernen", role: .destructive) { library.removeFolder(folder.id) }
                         }
                 }
-                Button { pick = .extra } label: { Label("Ordner hinzufügen", systemImage: "plus") }
+                Button { choose(.extra) } label: { Label("Ordner hinzufügen", systemImage: "plus") }
                     .accessibilityIdentifier("settings.addFolder")
                 // Own importer on its own row: two importers on one view would cancel each other out.
                 Button { pickFiles = true } label: { Label("Einzelne Dateien importieren", systemImage: "doc.badge.plus") }
@@ -47,11 +57,12 @@ struct SettingsView: View {
             } header: {
                 Text("Musikordner")
             } footer: {
-                Text("Songs aus allen Ordnern erscheinen in der Bibliothek. Playlists entstehen aus den Unterordnern des SpotiFLAC-Ordners. Ordner zum Entfernen nach links wischen. Einzelne Dateien werden in die App kopiert.")
+                Text("Songs aus allen Ordnern erscheinen in der Bibliothek. Playlists entstehen aus den Unterordnern des SpotiFLAC-Ordners und aus .m3u8-Dateien in allen Ordnern. Ordner zum Entfernen nach links wischen. Einzelne Dateien werden in die App kopiert.")
             }
 
             Section("SpotiFLAC") {
-                Button { pick = .backup } label: { Label("Backup importieren", systemImage: "square.and.arrow.down") }
+                Button { choose(.backup) } label: { Label("Backup oder Playlists importieren", systemImage: "square.and.arrow.down") }
+                    .accessibilityIdentifier("settings.importBackup")
                 Button { Task { await library.rescan() } } label: {
                     HStack {
                         Label("Neu einlesen", systemImage: "arrow.clockwise")
@@ -110,26 +121,29 @@ struct SettingsView: View {
                               document: backupFile, contentType: .json, defaultFilename: "Adam Music Sicherung") { result in
                     if case .failure = result { library.message = "Die Sicherung konnte nicht gespeichert werden." }
                 }
-                Button { pick = .restore } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
+                Button { choose(.backup) } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
             } header: {
                 Text("Favoriten und Playlists sichern")
             } footer: {
-                Text("Speichere die Datei außerhalb der App, z. B. in iCloud Drive. Beim Einlesen kommt nur dazu, was fehlt. Songs und eigene Playlist-Bilder sind nicht enthalten.")
+                Text("Enthält alle Playlists, auch die aus SpotiFLAC. Speichere die Datei außerhalb der App, z. B. in iCloud Drive. Beim Einlesen kommt nur dazu, was fehlt. Songs und eigene Playlist-Bilder sind nicht enthalten. Zusätzlich sichert die App bei Änderungen höchstens einmal am Tag von selbst: Dateien-App → Adam Music → Sicherungen. Wird die App gelöscht, gehen diese verloren.")
             }
         }
         .navigationTitle("Einstellungen")
-        .fileImporter(isPresented: Binding(get: { pick != nil }, set: { if !$0 { pick = nil } }),
-                      allowedContentTypes: pick == .backup ? [.zip] : pick == .restore ? [.json] : [.folder]) { result in
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: pick == .backup ? Self.backupTypes : [.folder],
+                      allowsMultipleSelection: pick == .backup) { result in
             let mode = pick
-            guard case .success(let url) = result else { return }
-            Task {
-                switch mode {
-                case .spotiflac: await library.setFolder(url)
-                case .extra: await library.addFolder(url)
-                case .backup: await library.importBackup(from: url)
-                case .restore: library.restoreBackup(from: url)
-                case nil: break
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                Task {
+                    switch mode {
+                    case .spotiflac: await library.setFolder(url)
+                    case .extra: await library.addFolder(url)
+                    case .backup: await library.importBackupFiles(urls)
+                    }
                 }
+            case .failure:
+                library.message = "Die Auswahl konnte nicht geöffnet werden."
             }
         }
     }

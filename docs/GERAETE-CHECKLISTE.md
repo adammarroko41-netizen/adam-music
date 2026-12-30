@@ -42,3 +42,7 @@ Diese Punkte kann nur ein echtes iPhone prüfen. Bitte abhaken und Auffälliges 
 - [ ] Suche: Song, Album und Künstler antippen → stehen danach unter „Zuletzt gesucht“, auch nach App-Neustart; Wischen nach links entfernt einen Eintrag, *Löschen* alle
 - [ ] Langer Songtitel läuft im Player durch
 - [ ] Sleeptimer → *Ende des Songs* → Musik stoppt nach diesem Song; *Eigene Zeit …* lässt sich einstellen
+- [ ] Einstellungen → Ordner hinzufügen → Ordner mit .m3u8-Dateien öffnen → Ordner steht in der Liste, Meldung nennt die Zahl der Playlists
+- [ ] Einstellungen → Backup oder Playlists importieren → mehrere .m3u8 auf einmal auswählbar; .zip und .json ebenso
+- [ ] SpotiFLAC-Ordner auf einen anderen Ordner umstellen → bisherige Playlists bleiben da
+- [ ] Dateien-App → Adam Music → Sicherungen enthält eine Sicherung von heute

@@ -64,13 +64,17 @@ enum FolderAccess {
         else { return [] }
         var result: [M3UPlaylist] = []
         for case let url as URL in enumerator where M3UPlaylist.extensions.contains(url.pathExtension.lowercased()) {
-            guard let data = try? Data(contentsOf: url), data.count <= 5 << 20 else { continue }
-            let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
-            var playlist = M3UPlaylist.parse(text, name: url.deletingPathExtension().lastPathComponent)
+            guard var playlist = readPlaylist(url) else { continue }
             playlist.root = kind
             result.append(playlist)
         }
         return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func readPlaylist(_ url: URL) -> M3UPlaylist? {
+        guard let data = try? Data(contentsOf: url), data.count <= 5 << 20 else { return nil }
+        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        return M3UPlaylist.parse(text, name: url.deletingPathExtension().lastPathComponent)
     }
 
     /// Incremental: a file with the same root, path, size and modification date reuses its cached track.

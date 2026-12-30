@@ -99,6 +99,163 @@ final class LibraryControllerTests: XCTestCase {
         XCTAssertTrue(makeController().userData.recentSearches.isEmpty)
     }
 
+    // MARK: Playlists must never get lost
+
+    private func writeList(_ name: String, _ songs: [String], in folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let lines = songs.flatMap { ["#EXTINF:1,Artist - \($0)", "/var/mobile/X/Documents/SpotiFLAC/\($0) - Artist.wav"] }
+        try (["#EXTM3U"] + lines).joined(separator: "\n")
+            .write(to: folder.appendingPathComponent(name + ".m3u8"), atomically: true, encoding: .utf8)
+    }
+
+    private func titles(_ library: LibraryController, _ name: String) -> [String]? {
+        library.playlists.first { $0.name == name }?.items.map(\.title)
+    }
+
+    /// The real case: songs in „Documents/SpotiFLAC“, playlists next to it in „Documents/backups“,
+    /// first the outer folder chosen, later the inner one.
+    func testPlaylistsStayWhenTheFolderIsSwitchedToOneWithoutThem() async throws {
+        let outer = base.appendingPathComponent("Documents", isDirectory: true)
+        let inner = outer.appendingPathComponent("SpotiFLAC", isDirectory: true)
+        try FileManager.default.createDirectory(at: outer, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: try makeSpotiflac(), to: inner)
+        try writeList("🇫🇷_🇪🇸", ["Song C", "Song Z"], in: outer.appendingPathComponent("backups"))
+        try writeList("AR", ["Song C"], in: outer.appendingPathComponent("backups"))
+        let library = makeController()
+        await library.setFolder(outer)
+        XCTAssertEqual(titles(library, "🇫🇷_🇪🇸"), ["Song C", "Song Z"])
+        let songC = try XCTUnwrap(library.index.tracks.first { $0.title == "Song C" }).id
+        let french = try XCTUnwrap(library.playlists.first { $0.name == "🇫🇷_🇪🇸" })
+
+        await library.setFolder(inner)
+        XCTAssertEqual(library.message, "2 Playlists aus dem bisherigen Ordner bleiben erhalten.")
+        XCTAssertEqual(titles(library, "🇫🇷_🇪🇸"), ["Song C", "Song Z"])
+        XCTAssertEqual(library.playlists.first { $0.name == "AR" }?.playableIDs, [songC])
+        XCTAssertEqual(library.playlists.first { $0.name == "🇫🇷_🇪🇸" }?.key, french.key, "Bild und Zusätze hängen am Schlüssel")
+        XCTAssertNil(library.playlists.first { $0.name == "SpotiFLAC" })
+        XCTAssertEqual(titles(library, "Chill"), ["Song A", "Song B"])
+
+        let reopened = makeController()
+        await reopened.rescan()
+        XCTAssertEqual(Set(reopened.playlists.map(\.name)), ["🇫🇷_🇪🇸", "AR", "Chill"])
+
+        // Back to the outer folder: the files count again, nothing doubles.
+        await reopened.setFolder(outer)
+        XCTAssertEqual(reopened.playlists.filter { $0.name == "AR" }.count, 1)
+        XCTAssertFalse(reopened.userData.savedPlaylists.contains { $0.name == "AR" })
+    }
+
+    func testAllPlaylistFilesGoneAtOnceAreKeptButOneDeletedFileGoes() async throws {
+        let root = try makeSpotiflac()
+        let lists = root.appendingPathComponent("backups", isDirectory: true)
+        for name in ["AR", "DE", "ES"] { try writeList(name, ["Song A"], in: lists) }
+        let library = makeController()
+        await library.setFolder(root)
+        try FileManager.default.removeItem(at: lists.appendingPathComponent("ES.m3u8"))
+        await library.rescan()
+        XCTAssertEqual(Set(library.playlists.map(\.name)), ["AR", "DE", "Chill"])
+
+        // The folder playlist is still there; the files are kept all the same.
+        try FileManager.default.removeItem(at: lists)
+        await library.rescan()
+        XCTAssertEqual(Set(library.playlists.map(\.name)), ["AR", "DE", "Chill"])
+        XCTAssertEqual(Set(makeController().playlists.map(\.name)), ["AR", "DE", "Chill"])
+
+        let copy = try XCTUnwrap(library.playlists.first { $0.name == "AR" })
+        XCTAssertTrue(library.isSavedCopy(copy))
+        library.deleteSavedCopy(copy)
+        XCTAssertEqual(Set(library.playlists.map(\.name)), ["DE", "Chill"])
+    }
+
+    func testPlaylistFilesCanBeImportedDirectly() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let outside = base.appendingPathComponent("iCloud", isDirectory: true)
+        try writeList("AR", ["Song C", "Song A"], in: outside)
+        try writeList("DE", ["Weg"], in: outside)
+        try Data().write(to: outside.appendingPathComponent("leer.m3u8"))
+        library.hideFolder("AR")
+        let files = ["AR", "DE", "leer"].map { outside.appendingPathComponent($0 + ".m3u8") }
+        await library.importBackupFiles(files)
+        XCTAssertEqual(library.message, "2 Playlists importiert (1 Dateien waren leer oder nicht lesbar), 1 Songs nicht gefunden.")
+        XCTAssertEqual(titles(library, "AR"), ["Song C", "Song A"])
+        await library.importBackupFiles(files)
+        XCTAssertEqual(library.playlists.filter { $0.name == "AR" }.count, 1, "zweimal importieren verdoppelt nichts")
+
+        try FileManager.default.removeItem(at: outside)
+        let reopened = makeController()
+        await reopened.rescan()
+        XCTAssertEqual(titles(reopened, "AR"), ["Song C", "Song A"])
+    }
+
+    func testBackupHoldsPlaylistsFromFilesAndFolders() async throws {
+        let root = try makeSpotiflac()
+        try writeList("AR", ["Song C"], in: root.appendingPathComponent("backups"))
+        let library = makeController()
+        await library.setFolder(root)
+        let songA = try XCTUnwrap(library.index.tracks.first { $0.title == "Song A" }).id
+        library.add([songA], to: try XCTUnwrap(library.playlists.first { $0.name == "AR" }))
+        let file = base.appendingPathComponent("Sicherung.json")
+        try library.backupData().write(to: file)
+
+        // New installation, and the folder now holds only the bare songs.
+        let songs = base.appendingPathComponent("NurSongs", isDirectory: true)
+        try FileManager.default.createDirectory(at: songs, withIntermediateDirectories: true)
+        for (path, name) in [("Chill/Song A", "Song A"), ("Chill/Song B", "Song B"), ("Song C", "Song C")] {
+            try FileManager.default.copyItem(at: root.appendingPathComponent(path + " - Artist.wav"),
+                                             to: songs.appendingPathComponent(name + " - Artist.wav"))
+        }
+        let fresh = LibraryController(store: Store(directory: base.appendingPathComponent("Neu")),
+                                      localRoot: base.appendingPathComponent("LokalNeu"))
+        await fresh.setFolder(songs)
+        XCTAssertTrue(fresh.playlists.isEmpty)
+        await fresh.importBackupFiles([file])
+        XCTAssertEqual(fresh.message, "Sicherung eingelesen: 0 Favoriten, 2 Playlists.")
+        XCTAssertEqual(titles(fresh, "AR"), ["Song C", "Song A"])
+        XCTAssertEqual(titles(fresh, "Chill"), ["Song A", "Song B"])
+        XCTAssertFalse(fresh.playlists.flatMap(\.items).contains { $0.isMissing })
+    }
+
+    func testFolderAddedDuringAScanIsReadAndItsPlaylistsStayAfterRemoval() async throws {
+        let library = makeController()
+        await library.setFolder(try makeSpotiflac())
+        let extra = base.appendingPathComponent("backups", isDirectory: true)
+        try writeList("AR", ["Song C"], in: extra)
+        async let running: Void = library.rescan()
+        await Task.yield()
+        await library.addFolder(extra)
+        await running
+        XCTAssertEqual(library.message, "„backups“ hinzugefügt: 1 Playlist gefunden.")
+        XCTAssertEqual(titles(library, "AR"), ["Song C"])
+        XCTAssertFalse(library.isScanning)
+
+        library.removeFolder(try XCTUnwrap(library.userData.extraFolders.first).id)
+        XCTAssertEqual(titles(library, "AR"), ["Song C"])
+        XCTAssertEqual(makeController().playlists.filter { $0.name == "AR" }.count, 1)
+    }
+
+    func testAutomaticBackupsKeepOlderStates() async throws {
+        let library = makeController()
+        func files() -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: library.automaticBackupDirectory.path)) ?? []).sorted()
+        }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        library.writeAutomaticBackup(now: start)
+        XCTAssertEqual(files(), [], "nichts zu sichern")
+        for day in 0..<12 {
+            library.createPlaylist(name: "P\(day)")
+            library.writeAutomaticBackup(now: start.addingTimeInterval(Double(day) * 86_400))
+        }
+        XCTAssertEqual(files().count, 10)
+        library.writeAutomaticBackup(now: start.addingTimeInterval(20 * 86_400))
+        XCTAssertEqual(files().count, 10, "unverändert: keine neue Datei")
+
+        let oldest = library.automaticBackupDirectory.appendingPathComponent(try XCTUnwrap(files().first))
+        let fresh = LibraryController(store: Store(directory: base.appendingPathComponent("Neu")), localRoot: base.appendingPathComponent("Local"))
+        fresh.restoreBackup(from: oldest)
+        XCTAssertEqual(fresh.userData.ownPlaylists.map(\.name), ["P0", "P1", "P2"])
+    }
+
     func testBackupImportReplacesPreviousImport() async throws {
         let library = makeController()
         await library.setFolder(try makeSpotiflac())

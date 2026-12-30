@@ -1,5 +1,16 @@
 import Foundation
 
+/// Copy of a playlist that comes from a file or a folder, kept in the app's own data: imported by hand, restored from a
+/// backup, or saved because its folder was changed. Shown only while no folder supplies a playlist with the same id.
+struct SavedPlaylist: Codable, Hashable, Identifiable {
+    enum Kind: String, Codable { case file, folder }
+    var kind: Kind
+    var name: String
+    var entries: [M3UPlaylist.Entry]
+    /// Same as `ResolvedPlaylist.id` of the live playlist.
+    var id: String { kind.rawValue + ":" + name }
+}
+
 /// A playlist file (.m3u / .m3u8) as SpotiFLAC exports it: the file name is the playlist name, the order is kept.
 /// Paths point into SpotiFLAC's own app folder, so only the file name and the #EXTINF line are used.
 struct M3UPlaylist: Codable, Hashable {
