@@ -35,19 +35,21 @@ final class FolderPickerUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "playlist.AR").count, 1)
     }
 
-    /// The picker opens where it was last, so walk down only as far as needed.
+    /// The picker opens where it was last, so walk down only as far as needed. Arrived once the file is visible.
     private func openBackupsFolder() {
-        for _ in 0..<8 {
-            // The bar has a fixed identifier; the folder name is only its title.
-            let done = picker.navigationBars.staticTexts["backups"]
-            if done.waitForExistence(timeout: 3) { return }
-            if item("backups").exists { item("backups").tap(); continue }
-            if item("Adam Music").exists { item("Adam Music").tap(); continue }
-            if item("On My iPhone").exists { item("On My iPhone").tap(); continue }
+        var steps: [String] = []
+        for _ in 0..<10 {
+            if item("AR").waitForExistence(timeout: 3) { return }
+            if let name = ["backups", "Adam Music", "On My iPhone"].first(where: { item($0).exists }) {
+                steps.append(name)
+                item(name).tap()
+                continue
+            }
             let browse = picker.buttons["Browse"].firstMatch
+            steps.append("Browse \(browse.exists)")
             if browse.exists, browse.isHittable { browse.tap() }
         }
-        require(false, "Ordner backups in der Auswahl nicht erreicht")
+        require(false, "Ordner backups in der Auswahl nicht erreicht: \(steps)")
     }
 
     private func item(_ name: String) -> XCUIElement {
