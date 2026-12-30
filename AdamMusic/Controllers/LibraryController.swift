@@ -749,6 +749,7 @@ extension LibraryController {
             try? FileManager.default.createDirectory(at: lists, withIntermediateDirectories: true)
             try? "#EXTM3U\n#EXTINF:120,Test Artist - Test Song 2\n/x/Test Song 2 - Test Artist.wav\n"
                 .write(to: lists.appendingPathComponent("AR.m3u8"), atomically: true, encoding: .utf8)
+            try? AudioFixture.writeSilence(to: lists.appendingPathComponent("Neuer Song - Test Artist.wav"), seconds: 5)
         }
         return LibraryController(store: Store(directory: base.appendingPathComponent("Store", isDirectory: true)), localRoot: music)
     }

@@ -24,6 +24,12 @@ final class FolderPickerUITests: XCTestCase {
         confirm("„backups“ hinzugefügt: 1 Playlist gefunden.")
 
         chooseFile()
+
+        tap(app.buttons["settings.importFiles"], "Einzelne Dateien importieren fehlt")
+        openBackupsFolder()
+        tap(item("Neuer Song"), "Song fehlt oder ist nicht wählbar")
+        open()
+        confirm("1 Song importiert.")
         showsPlaylistOnce()
     }
 
