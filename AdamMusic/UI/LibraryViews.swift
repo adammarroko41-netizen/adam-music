@@ -70,7 +70,7 @@ struct LibraryHomeView: View {
     }
 
     private func chooseFolder() {
-        DocumentPicker.open([.folder]) { urls in Task { await library.setFolder(urls[0]) } }
+        DocumentPicker.openFolder { await library.setFolder($0) }
     }
 
     /// Like Apple Music: covers of what was played last (albums and playlists), newest first.

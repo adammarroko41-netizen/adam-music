@@ -7,18 +7,34 @@ import UniformTypeIdentifiers
 final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
     /// Keeps the delegate alive while its picker is open.
     private static var current: DocumentPicker?
-    private let picked: ([URL]) -> Void
+    private let picked: ([URL]) async -> Void
 
-    private init(picked: @escaping ([URL]) -> Void) { self.picked = picked }
+    private init(picked: @escaping ([URL]) async -> Void) { self.picked = picked }
 
-    static func open(_ types: [UTType], multiple: Bool = false, picked: @escaping ([URL]) -> Void) {
+    /// A folder stays where it is and the app gets lasting access to it.
+    static func openFolder(picked: @escaping (URL) async -> Void) {
+        open([.folder], copy: false, multiple: false) { await picked($0[0]) }
+    }
+
+    /// Files are only read once, so iOS hands over copies: no access rights needed, and files in iCloud are loaded first.
+    static func openFiles(_ types: [UTType], picked: @escaping ([URL]) async -> Void) {
+        open(types, copy: true, multiple: true) { urls in
+            await picked(urls)
+            let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/"
+            for url in urls where url.resolvingSymlinksInPath().path.hasPrefix(temporary) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    private static func open(_ types: [UTType], copy: Bool, multiple: Bool, picked: @escaping ([URL]) async -> Void) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         guard var top = (scene?.keyWindow ?? scene?.windows.first)?.rootViewController else { return }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         // A quick second tap must not open a second picker.
         guard !(top is UIDocumentPickerViewController) else { return }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: copy)
         picker.allowsMultipleSelection = multiple
         let delegate = DocumentPicker(picked: picked)
         picker.delegate = delegate
@@ -34,7 +50,7 @@ final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
             for _ in 0..<60 where controller.presentingViewController != nil {
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            picked(urls)
+            await picked(urls)
         }
     }
 

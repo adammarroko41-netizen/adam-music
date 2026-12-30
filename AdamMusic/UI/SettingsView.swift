@@ -23,19 +23,19 @@ struct SettingsView: View {
         + M3UPlaylist.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
 
     private func chooseSpotiflacFolder() {
-        DocumentPicker.open([.folder]) { urls in Task { await library.setFolder(urls[0]) } }
+        DocumentPicker.openFolder { await library.setFolder($0) }
     }
 
     private func chooseExtraFolder() {
-        DocumentPicker.open([.folder]) { urls in Task { await library.addFolder(urls[0]) } }
+        DocumentPicker.openFolder { await library.addFolder($0) }
     }
 
     private func chooseFiles() {
-        DocumentPicker.open(Self.importTypes, multiple: true) { urls in Task { await library.importFiles(urls) } }
+        DocumentPicker.openFiles(Self.importTypes) { await library.importFiles($0) }
     }
 
     private func chooseBackup() {
-        DocumentPicker.open(Self.backupTypes, multiple: true) { urls in Task { await library.importBackupFiles(urls) } }
+        DocumentPicker.openFiles(Self.backupTypes) { await library.importBackupFiles($0) }
     }
 
     var body: some View {
