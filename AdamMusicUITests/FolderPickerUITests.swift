@@ -80,13 +80,11 @@ final class FolderPickerUITests: XCTestCase {
 
     private func visibleStep() -> String? { ["backups", "Adam Music", "On My iPhone"].first { item($0).exists } }
 
-    /// iOS swallows a tap on „Open“ while its toolbar still changes, so tap again as long as the picker is there.
+    /// Choosing a file rebuilds the picker's toolbar. A tap on „Open“ within that moment, faster than any person,
+    /// leaves the button stuck in its pressed state, so pause like a person would.
     private func open() {
-        let button = picker.buttons["Open"].firstMatch
-        tap(button, "Öffnen fehlt in der Auswahl")
-        for _ in 0..<4 where !app.alerts.firstMatch.waitForExistence(timeout: 4) {
-            if button.exists, button.isHittable { button.tap() }
-        }
+        sleep(2)
+        tap(picker.buttons["Open"].firstMatch, "Öffnen fehlt in der Auswahl")
     }
 
     private func item(_ name: String) -> XCUIElement {
