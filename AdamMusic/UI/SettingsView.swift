@@ -12,13 +12,14 @@ private struct BackupFile: FileDocument {
 
 /// Music folders (SpotiFLAC plus any number of others), the SpotiFLAC backup and playback settings.
 struct SettingsView: View {
-    private enum Pick { case spotiflac, extra, backup }
+    private enum Pick { case spotiflac, extra }
 
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
     /// Stays set when the picker closes: the result may arrive after that, and then still has to know what it is for.
     @State private var pick = Pick.spotiflac
     @State private var showPicker = false
+    @State private var pickBackup = false
     @State private var pickFiles = false
     @State private var backupFile: BackupFile?
 
@@ -61,8 +62,15 @@ struct SettingsView: View {
             }
 
             Section("SpotiFLAC") {
-                Button { choose(.backup) } label: { Label("Backup oder Playlists importieren", systemImage: "square.and.arrow.down") }
+                // A picker of its own: one that switches between folders and files can hang on „Open“.
+                Button { pickBackup = true } label: { Label("Backup oder Playlists importieren", systemImage: "square.and.arrow.down") }
                     .accessibilityIdentifier("settings.importBackup")
+                    .fileImporter(isPresented: $pickBackup, allowedContentTypes: Self.backupTypes, allowsMultipleSelection: true) { result in
+                        switch result {
+                        case .success(let urls): if !urls.isEmpty { Task { await library.importBackupFiles(urls) } }
+                        case .failure: library.message = "Die Auswahl konnte nicht geöffnet werden."
+                        }
+                    }
                 Button { Task { await library.rescan() } } label: {
                     HStack {
                         Label("Neu einlesen", systemImage: "arrow.clockwise")
@@ -121,7 +129,7 @@ struct SettingsView: View {
                               document: backupFile, contentType: .json, defaultFilename: "Adam Music Sicherung") { result in
                     if case .failure = result { library.message = "Die Sicherung konnte nicht gespeichert werden." }
                 }
-                Button { choose(.backup) } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
+                Button { pickBackup = true } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
             } header: {
                 Text("Favoriten und Playlists sichern")
             } footer: {
@@ -129,17 +137,14 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Einstellungen")
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: pick == .backup ? Self.backupTypes : [.folder],
-                      allowsMultipleSelection: pick == .backup) { result in
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.folder]) { result in
             let mode = pick
             switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
+            case .success(let url):
                 Task {
                     switch mode {
                     case .spotiflac: await library.setFolder(url)
                     case .extra: await library.addFolder(url)
-                    case .backup: await library.importBackupFiles(urls)
                     }
                 }
             case .failure:
