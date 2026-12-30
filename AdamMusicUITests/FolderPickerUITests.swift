@@ -38,9 +38,12 @@ final class FolderPickerUITests: XCTestCase {
     /// The picker opens where it was last, so walk down only as far as needed. Arrived once the file is visible.
     private func openBackupsFolder() {
         var steps: [String] = []
-        for _ in 0..<10 {
+        for _ in 0..<15 {
             if item("AR").waitForExistence(timeout: 3) { return }
-            if let name = ["backups", "Adam Music", "On My iPhone"].first(where: { item($0).exists }) {
+            if let name = visibleStep() {
+                // On opening, the picker shows its overview and then jumps to the last folder: tap only once it rests.
+                sleep(1)
+                guard visibleStep() == name, item(name).isHittable else { continue }
                 steps.append(name)
                 item(name).tap()
                 continue
@@ -51,6 +54,8 @@ final class FolderPickerUITests: XCTestCase {
         }
         require(false, "Ordner backups in der Auswahl nicht erreicht: \(steps)")
     }
+
+    private func visibleStep() -> String? { ["backups", "Adam Music", "On My iPhone"].first { item($0).exists } }
 
     /// iOS swallows a tap on „Open“ while its toolbar still changes, so tap again as long as the picker is there.
     private func open() {
