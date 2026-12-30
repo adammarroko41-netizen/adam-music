@@ -743,6 +743,13 @@ extension LibraryController {
             try? AudioFixture.writeSilence(to: music.appendingPathComponent(
                 "Ein sehr langer Songtitel der nicht in eine Zeile passt - Test Artist.wav"), seconds: 120)
         }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-picker") {
+            // In the app's Documents, which the system's file picker shows under „On My iPhone“.
+            let lists = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("backups")
+            try? FileManager.default.createDirectory(at: lists, withIntermediateDirectories: true)
+            try? "#EXTM3U\n#EXTINF:120,Test Artist - Test Song 2\n/x/Test Song 2 - Test Artist.wav\n"
+                .write(to: lists.appendingPathComponent("AR.m3u8"), atomically: true, encoding: .utf8)
+        }
         return LibraryController(store: Store(directory: base.appendingPathComponent("Store", isDirectory: true)), localRoot: music)
     }
 }
