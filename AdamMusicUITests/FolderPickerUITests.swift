@@ -38,7 +38,8 @@ final class FolderPickerUITests: XCTestCase {
     /// The picker opens where it was last, so walk down only as far as needed.
     private func openBackupsFolder() {
         for _ in 0..<8 {
-            let done = picker.navigationBars["backups"]
+            // The bar has a fixed identifier; the folder name is only its title.
+            let done = picker.navigationBars.staticTexts["backups"]
             if done.waitForExistence(timeout: 3) { return }
             if item("backups").exists { item("backups").tap(); continue }
             if item("Adam Music").exists { item("Adam Music").tap(); continue }
