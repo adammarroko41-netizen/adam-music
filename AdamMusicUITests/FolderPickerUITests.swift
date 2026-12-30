@@ -9,26 +9,43 @@ final class FolderPickerUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
+    func testChosenPlaylistFileArrives() {
+        launchIntoSettings()
+        chooseFile()
+        showsPlaylistOnce()
+    }
+
+    /// One after the other: the second choice must not be mixed up with the first.
     func testChosenFolderAndPlaylistFileArrive() {
+        launchIntoSettings()
+        tap(app.buttons["settings.addFolder"], "Ordner hinzufügen fehlt")
+        openBackupsFolder()
+        open()
+        confirm("„backups“ hinzugefügt: 1 Playlist gefunden.")
+
+        chooseFile()
+        showsPlaylistOnce()
+    }
+
+    private func launchIntoSettings() {
         app = XCUIApplication()
         app.launchArguments = ["-uitest-library", "-uitest-picker"]
         app.launch()
         let settings = app.tabBars.buttons["Einstellungen"]
         require(settings.waitForExistence(timeout: 20), "Einstellungen fehlen")
         settings.tap()
+    }
 
-        tap(app.buttons["settings.addFolder"], "Ordner hinzufügen fehlt")
-        openBackupsFolder()
-        open()
-        confirm("„backups“ hinzugefügt: 1 Playlist gefunden.")
-
+    private func chooseFile() {
         tap(app.buttons["settings.importBackup"], "Import fehlt")
         openBackupsFolder()
         tap(item("AR"), ".m3u8-Datei fehlt oder ist nicht wählbar")
         // Several files can be chosen, so the picker waits for „Open“.
         open()
         confirm("1 Playlist importiert.")
+    }
 
+    private func showsPlaylistOnce() {
         app.tabBars.buttons["Bibliothek"].tap()
         tap(app.buttons["Playlists"], "Playlists fehlt")
         require(app.buttons["playlist.AR"].waitForExistence(timeout: 5), "Playlist AR fehlt")
