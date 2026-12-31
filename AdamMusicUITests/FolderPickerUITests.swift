@@ -19,13 +19,13 @@ final class FolderPickerUITests: XCTestCase {
 
         tap(app.buttons["settings.addFolder"], "Ordner hinzufügen fehlt")
         openBackupsFolder()
-        tap(picker.buttons["Open"].firstMatch, "Öffnen fehlt in der Ordnerauswahl")
+        tap(button("Open", "Öffnen"), "Öffnen fehlt in der Ordnerauswahl")
         confirm("„backups“ hinzugefügt: 1 Playlist gefunden.")
 
         tap(app.buttons["settings.importBackup"], "Import fehlt")
         openBackupsFolder()
         tap(item("AR"), ".m3u8-Datei fehlt oder ist nicht wählbar")
-        let open = picker.buttons["Open"].firstMatch
+        let open = button("Open", "Öffnen")
         if open.waitForExistence(timeout: 3), open.isHittable { open.tap() }
         confirm("1 Playlist importiert.")
 
@@ -40,16 +40,22 @@ final class FolderPickerUITests: XCTestCase {
         var steps: [String] = []
         for _ in 0..<10 {
             if item("AR").waitForExistence(timeout: 3) { return }
-            if let name = ["backups", "Adam Music", "On My iPhone"].first(where: { item($0).exists }) {
+            if let name = ["backups", "Adam Music", "On My iPhone", "Auf meinem iPhone"].first(where: { item($0).exists }) {
                 steps.append(name)
                 item(name).tap()
                 continue
             }
-            let browse = picker.buttons["Browse"].firstMatch
+            let browse = button("Browse", "Durchsuchen")
             steps.append("Browse \(browse.exists)")
-            if browse.exists, browse.isHittable { browse.tap() }
+            // By coordinate: isHittable fails the test while the picker is still sliding in. A missed tap is repeated.
+            if browse.exists { browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         }
         require(false, "Ordner backups in der Auswahl nicht erreicht: \(steps)")
+    }
+
+    /// The picker speaks the device's language, not the app's.
+    private func button(_ labels: String...) -> XCUIElement {
+        picker.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
     }
 
     private func item(_ name: String) -> XCUIElement {
