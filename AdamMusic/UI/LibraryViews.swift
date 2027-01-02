@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct LibraryHomeView: View {
     @Environment(LibraryController.self) private var library
     @Environment(Router.self) private var router
-    @State private var showImporter = false
     private let columns = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
 
     var body: some View {
@@ -15,13 +14,13 @@ struct LibraryHomeView: View {
                 } description: {
                     Text("Wähle deinen SpotiFLAC-Ordner in der Dateien-App aus (Auf meinem iPhone → SpotiFLAC). Weitere Ordner und einzelne Dateien fügst du in den Einstellungen hinzu.")
                 } actions: {
-                    Button("SpotiFLAC-Ordner auswählen") { showImporter = true }.buttonStyle(.borderedProminent)
+                    Button("SpotiFLAC-Ordner auswählen") { chooseFolder() }.buttonStyle(.borderedProminent)
                 }
             } else {
                 List {
                     if library.folderAccessLost {
                         Section {
-                            Button { showImporter = true } label: {
+                            Button { chooseFolder() } label: {
                                 Label("Kein Zugriff auf den SpotiFLAC-Ordner – Ordner neu auswählen",
                                       systemImage: "exclamationmark.triangle.fill")
                             }
@@ -55,10 +54,6 @@ struct LibraryHomeView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await library.setFolder(url) }
-        }
     }
 
     /// New downloads at a glance.
@@ -72,6 +67,10 @@ struct LibraryHomeView: View {
                 Text("Zuletzt hinzugefügt").font(.title2.bold()).foregroundStyle(Color.primary).textCase(nil)
             }
         }
+    }
+
+    private func chooseFolder() {
+        DocumentPicker.openFolder { await library.setFolder($0) }
     }
 
     /// Like Apple Music: covers of what was played last (albums and playlists), newest first.

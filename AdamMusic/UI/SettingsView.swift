@@ -12,14 +12,8 @@ private struct BackupFile: FileDocument {
 
 /// Music folders (SpotiFLAC plus any number of others), the SpotiFLAC backup and playback settings.
 struct SettingsView: View {
-    private enum Pick { case spotiflac, extra, backup }
-
     @Environment(LibraryController.self) private var library
     @Environment(PlayerController.self) private var player
-    /// Stays set when the picker closes: the result may arrive after that, and then still has to know what it is for.
-    @State private var pick = Pick.spotiflac
-    @State private var showPicker = false
-    @State private var pickFiles = false
     @State private var backupFile: BackupFile?
 
     /// Ogg is not always filed under „audio“ by iOS, so its extensions are named as well.
@@ -28,15 +22,26 @@ struct SettingsView: View {
     private static let backupTypes: [UTType] = [.zip, .json, .m3uPlaylist]
         + M3UPlaylist.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
 
-    private func choose(_ pick: Pick) {
-        self.pick = pick
-        showPicker = true
+    private func chooseSpotiflacFolder() {
+        DocumentPicker.openFolder { await library.setFolder($0) }
+    }
+
+    private func chooseExtraFolder() {
+        DocumentPicker.openFolder { await library.addFolder($0) }
+    }
+
+    private func chooseFiles() {
+        DocumentPicker.openFiles(Self.importTypes) { await library.importFiles($0) }
+    }
+
+    private func chooseBackup() {
+        DocumentPicker.openFiles(Self.backupTypes) { await library.importBackupFiles($0) }
     }
 
     var body: some View {
         Form {
             Section {
-                Button { choose(.spotiflac) } label: {
+                Button { chooseSpotiflacFolder() } label: {
                     folderRow(name: library.spotiflacRoot?.lastPathComponent ?? "Nicht gewählt", detail: "SpotiFLAC",
                               icon: "folder.fill", lost: library.folderAccessLost)
                 }
@@ -47,13 +52,10 @@ struct SettingsView: View {
                             Button("Entfernen", role: .destructive) { library.removeFolder(folder.id) }
                         }
                 }
-                Button { choose(.extra) } label: { Label("Ordner hinzufügen", systemImage: "plus") }
+                Button { chooseExtraFolder() } label: { Label("Ordner hinzufügen", systemImage: "plus") }
                     .accessibilityIdentifier("settings.addFolder")
-                // Own importer on its own row: two importers on one view would cancel each other out.
-                Button { pickFiles = true } label: { Label("Einzelne Dateien importieren", systemImage: "doc.badge.plus") }
-                    .fileImporter(isPresented: $pickFiles, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
-                        if case .success(let urls) = result, !urls.isEmpty { Task { await library.importFiles(urls) } }
-                    }
+                Button { chooseFiles() } label: { Label("Einzelne Dateien importieren", systemImage: "doc.badge.plus") }
+                    .accessibilityIdentifier("settings.importFiles")
             } header: {
                 Text("Musikordner")
             } footer: {
@@ -61,7 +63,7 @@ struct SettingsView: View {
             }
 
             Section("SpotiFLAC") {
-                Button { choose(.backup) } label: { Label("Backup oder Playlists importieren", systemImage: "square.and.arrow.down") }
+                Button { chooseBackup() } label: { Label("Backup oder Playlists importieren", systemImage: "square.and.arrow.down") }
                     .accessibilityIdentifier("settings.importBackup")
                 Button { Task { await library.rescan() } } label: {
                     HStack {
@@ -121,7 +123,7 @@ struct SettingsView: View {
                               document: backupFile, contentType: .json, defaultFilename: "Adam Music Sicherung") { result in
                     if case .failure = result { library.message = "Die Sicherung konnte nicht gespeichert werden." }
                 }
-                Button { choose(.backup) } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
+                Button { chooseBackup() } label: { Label("Sicherung einlesen", systemImage: "externaldrive.badge.checkmark") }
             } header: {
                 Text("Favoriten und Playlists sichern")
             } footer: {
@@ -129,23 +131,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Einstellungen")
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: pick == .backup ? Self.backupTypes : [.folder],
-                      allowsMultipleSelection: pick == .backup) { result in
-            let mode = pick
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                Task {
-                    switch mode {
-                    case .spotiflac: await library.setFolder(url)
-                    case .extra: await library.addFolder(url)
-                    case .backup: await library.importBackupFiles(urls)
-                    }
-                }
-            case .failure:
-                library.message = "Die Auswahl konnte nicht geöffnet werden."
-            }
-        }
     }
 
     private func hiddenRow(_ name: String, show: @escaping () -> Void) -> some View {
