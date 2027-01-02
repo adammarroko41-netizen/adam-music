@@ -79,20 +79,26 @@ final class FolderPickerUITests: XCTestCase {
                 item(name).tap()
                 continue
             }
-            let browse = picker.buttons["Browse"].firstMatch
+            let browse = button("Browse", "Durchsuchen")
             steps.append("Browse \(browse.exists)")
-            if browse.exists, browse.isHittable { browse.tap() }
+            // By coordinate: isHittable fails the test while the picker is still sliding in. A missed tap is repeated.
+            if browse.exists { browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         }
         require(false, "Ordner backups in der Auswahl nicht erreicht: \(steps)")
     }
 
-    private func visibleStep() -> String? { ["backups", "Adam Music", "On My iPhone"].first { item($0).exists } }
+    private func visibleStep() -> String? { ["backups", "Adam Music", "On My iPhone", "Auf meinem iPhone"].first { item($0).exists } }
 
     /// Choosing a file rebuilds the picker's toolbar. A tap on „Open“ within that moment, faster than any person,
     /// leaves the button stuck in its pressed state, so pause like a person would.
     private func open() {
         sleep(2)
-        tap(picker.buttons["Open"].firstMatch, "Öffnen fehlt in der Auswahl")
+        tap(button("Open", "Öffnen"), "Öffnen fehlt in der Auswahl")
+    }
+
+    /// The picker speaks the device's language, not the app's.
+    private func button(_ labels: String...) -> XCUIElement {
+        picker.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
     }
 
     private func item(_ name: String) -> XCUIElement {
